@@ -1,0 +1,175 @@
+import { createRef } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import mammoth from 'mammoth';
+import DocxEditor from '../DocxEditor';
+import { createSpacerElement } from '../docx/pagination';
+import { DocxEditorHandle } from '../types';
+
+describe('DocxEditor (componente)', () => {
+  test('save() serializa o modelo atual para um .docx com o texto do corpo', async () => {
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>Paciente: {{patientName}}</p>' }}
+        mode="editing"
+      />
+    );
+
+    const buf = await ref.current!.save();
+    expect(buf.byteLength).toBeGreaterThan(0);
+
+    const { value: text } = await mammoth.extractRawText({
+      buffer: Buffer.from(buf),
+    });
+    expect(text).toContain('Paciente:');
+    expect(text).toContain('{{patientName}}');
+  });
+
+  test('renderiza o conteudo do corpo do modelo na area editavel', () => {
+    render(
+      <DocxEditor document={{ body: '<p>Conteudo visivel</p>' }} mode="editing" />
+    );
+    expect(screen.getByText('Conteudo visivel')).toBeInTheDocument();
+  });
+
+  test('inserir variavel adiciona o placeholder {{...}} ao corpo', async () => {
+    const user = userEvent.setup();
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>Paciente: </p>', variables: ['patientName'] }}
+        mode="editing"
+        showToolbar
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /variável/i }));
+    await user.click(screen.getByRole('menuitem', { name: /patientName/i }));
+
+    await waitFor(() =>
+      expect(ref.current!.getModel().body).toContain('{{patientName}}')
+    );
+  });
+
+  test('getModel() nao inclui os espacadores de paginacao no corpo', () => {
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>primeira pagina</p><p>segunda pagina</p>' }}
+        mode="editing"
+      />
+    );
+
+    // Simula o que a paginação faz no browser: injeta um espaçador real entre blocos.
+    const body = screen.getByLabelText('Corpo do documento');
+    body.insertBefore(createSpacerElement(120), body.lastElementChild);
+
+    // A paginação não pode deixar rastro nenhum no modelo salvo.
+    const model = ref.current!.getModel();
+    expect(model.body).toBe('<p>primeira pagina</p><p>segunda pagina</p>');
+  });
+
+  test('focar o cabeçalho/rodapé mostra a etiqueta de edição; focar o corpo esconde', async () => {
+    const user = userEvent.setup();
+    render(
+      <DocxEditor
+        document={{ header: '<p>Topo</p>', body: '<p>meio</p>', footer: '<p>Base</p>' }}
+        mode="editing"
+      />
+    );
+
+    // Sem foco: nenhuma etiqueta visível.
+    expect(screen.queryByText('Cabeçalho')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rodapé')).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Cabeçalho'));
+    expect(screen.getByText('Cabeçalho')).toBeInTheDocument();
+    expect(screen.queryByText('Rodapé')).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Rodapé'));
+    expect(screen.getByText('Rodapé')).toBeInTheDocument();
+    expect(screen.queryByText('Cabeçalho')).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Corpo do documento'));
+    expect(screen.queryByText('Cabeçalho')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rodapé')).not.toBeInTheDocument();
+  });
+
+  test('menu Variável insere os campos de página no rodapé como tokens contíguos', async () => {
+    const user = userEvent.setup();
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>corpo</p>', footer: '<p>Página </p>' }}
+        mode="editing"
+        showToolbar
+      />
+    );
+
+    await user.click(screen.getByLabelText('Rodapé'));
+    await user.click(screen.getByRole('button', { name: /variável/i }));
+    await user.click(screen.getByRole('menuitem', { name: /nº da página/i }));
+    await waitFor(() =>
+      expect(ref.current!.getModel().footer).toContain('[[PAGINA]]')
+    );
+
+    await user.click(screen.getByLabelText('Rodapé'));
+    await user.click(screen.getByRole('button', { name: /variável/i }));
+    await user.click(screen.getByRole('menuitem', { name: /total de páginas/i }));
+    await waitFor(() =>
+      expect(ref.current!.getModel().footer).toContain('[[TOTAL_PAGINAS]]')
+    );
+  });
+
+  const PNG_1PX =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  test('clicar numa imagem mostra a moldura de resize com 4 alças; clicar fora esconde', async () => {
+    const user = userEvent.setup();
+    render(
+      <DocxEditor
+        document={{
+          body: `<p>texto ao lado</p><img src="data:image/png;base64,${PNG_1PX}" alt="logo">`,
+        }}
+        mode="editing"
+      />
+    );
+
+    expect(screen.queryByTestId('image-resize-frame')).not.toBeInTheDocument();
+
+    await user.click(screen.getByAltText('logo'));
+    expect(screen.getByTestId('image-resize-frame')).toBeInTheDocument();
+    expect(screen.getAllByTestId('image-resize-handle')).toHaveLength(4);
+
+    await user.click(screen.getByText('texto ao lado'));
+    expect(screen.queryByTestId('image-resize-frame')).not.toBeInTheDocument();
+  });
+
+  test('mode="viewing" não permite selecionar imagem para resize', async () => {
+    const user = userEvent.setup();
+    render(
+      <DocxEditor
+        document={{
+          body: `<img src="data:image/png;base64,${PNG_1PX}" alt="logo">`,
+        }}
+        mode="viewing"
+      />
+    );
+
+    await user.click(screen.getByAltText('logo'));
+    expect(screen.queryByTestId('image-resize-frame')).not.toBeInTheDocument();
+  });
+
+  test('mode="viewing" torna a area nao editavel', () => {
+    render(
+      <DocxEditor document={{ body: '<p>somente leitura</p>' }} mode="viewing" />
+    );
+    const region = screen.getByText('somente leitura').closest('[contenteditable]');
+    expect(region).toHaveAttribute('contenteditable', 'false');
+  });
+});
