@@ -9,6 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { Box, Chip, CircularProgress } from '@mui/material';
+import { createTheme, ThemeProvider } from '@mui/material/styles';
 import type { SxProps, Theme } from '@mui/material/styles';
 import {
   DocumentModel,
@@ -90,6 +91,7 @@ function EditableRegion(props: EditableRegionProps) {
           outline: 'none',
           position: 'relative',
           minHeight: 24,
+          color: '#000000',
           '& p': { m: 0, mb: 1 },
           '&:empty::before': {
             content: 'attr(data-placeholder)',
@@ -156,6 +158,9 @@ interface FrameRect {
 }
 
 const RESIZE_CORNERS: ResizeCorner[] = ['nw', 'ne', 'sw', 'se'];
+
+/** O editor sempre renderiza em tema claro, independente do tema do app host. */
+const docxEditorLightTheme = createTheme({ palette: { mode: 'light' } });
 
 const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
   function DocxEditor(props, ref) {
@@ -343,15 +348,6 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       };
     }, [model]);
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        save: () => modelToDocx(buildModel(), { margins }),
-        getModel: () => buildModel(),
-      }),
-      [buildModel, margins]
-    );
-
     const focusActive = (): HTMLDivElement | null => {
       const el = activeRegion.current ?? regionEls.current.body ?? null;
       el?.focus();
@@ -394,6 +390,16 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
         handleContentChanged();
       }
     };
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        save: () => modelToDocx(buildModel(), { margins }),
+        getModel: () => buildModel(),
+        insertVariable: (name: string) => handleInsertVariable(name),
+      }),
+      [buildModel, margins, handleInsertVariable]
+    );
 
     const handleInsertPageField = (field: 'pageNumber' | 'totalPages') => {
       // Campos de página fazem sentido no rodapé — é o fallback sem foco.
@@ -518,6 +524,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
     );
 
     return (
+      <ThemeProvider theme={docxEditorLightTheme}>
       <Box
         sx={{
           display: 'flex',
@@ -844,6 +851,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
           </Box>
         </Box>
       </Box>
+      </ThemeProvider>
     );
   }
 );

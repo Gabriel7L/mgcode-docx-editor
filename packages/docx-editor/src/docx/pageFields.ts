@@ -97,3 +97,28 @@ export function injectPageFields(xml: string): string {
     rebuildRun(runXml, prefix ?? '')
   );
 }
+
+/**
+ * Casa um `<w:fldSimple>`/`<fldSimple>` inteiro (com o run em cache dentro).
+ * O mammoth não reconhece `fldSimple` e não recursa nos filhos de elementos
+ * desconhecidos — por isso o campo precisa ser desfeito antes de chegar lá.
+ */
+const FIELD_SIMPLE_PATTERN =
+  /<(?:w:)?fldSimple\b[^>]*\bw:instr="\s*([A-Za-z]+)\s*"[^>]*>([\s\S]*?)<\/(?:w:)?fldSimple>/g;
+
+/**
+ * Inverso de `injectPageFields`: troca cada `w:fldSimple` de volta pelo token
+ * literal (`[[PAGINA]]`/`[[TOTAL_PAGINAS]]`), preservando o run (e portanto o
+ * `rPr`/formatação) que já existia dentro do campo. Usado ao reimportar um
+ * .docx, antes de repassar o XML de cabeçalho/rodapé ao mammoth.
+ */
+export function restorePageFieldTokens(xml: string): string {
+  return xml.replace(FIELD_SIMPLE_PATTERN, (whole, instr: string, inner: string) => {
+    const field = FIELD_BY_TOKEN.find((f) => f.instr === instr);
+    if (!field) return whole;
+    return inner.replace(
+      /(<(?:w:)?t[^>]*>)[\s\S]*?(<\/(?:w:)?t>)/,
+      `$1${field.token}$2`
+    );
+  });
+}

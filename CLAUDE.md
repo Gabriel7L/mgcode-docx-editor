@@ -48,7 +48,7 @@ Everything lives in `packages/docx-editor/src/` (see `packages/docx-editor/READM
 - `DocxEditor.tsx` — orchestrator: regions, focus tracking, zoom, margin/indent state; exposes an imperative handle (`save(): Promise<ArrayBuffer>`, `getModel()`) via `ref`.
 - `editorCommands.ts` — all `execCommand` wrappers and Range-API text insertion; DOM-level logic goes here, not in components.
 - `docx/generate.ts` — HTML regions → `.docx` (header/footer as real Word parts, ruler margins as `w:pgMar`).
-- `docx/importDocx.ts` — `.docx` → model via mammoth (body only; third-party headers/footers are not reconstructed).
+- `docx/importDocx.ts` — `.docx` → model via mammoth for the body; header/footer (including embedded images) are recovered separately by repackaging the header/footer OOXML part as a synthetic `document.xml` (via JSZip) and feeding that back through mammoth, so they round-trip through the same `<img src="data:...">` handling as the body. Best-effort for third-party files with a single default header/footer per section — no first-page/even-page or multi-section support.
 - `docx/units.ts` — px ↔ twips conversions (page renders at 816 px = US Letter at 100% zoom).
 - Component is **uncontrolled**: `document`/`documentBuffer` props are initial values; only a new `documentBuffer` triggers re-import.
 

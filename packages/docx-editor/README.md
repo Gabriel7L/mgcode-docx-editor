@@ -71,8 +71,16 @@ interface DocumentModel {
 - **Exportação** (`save()`): `@turbodocx/html-to-docx` (MIT) converte o HTML das
   regiões em `.docx`, com cabeçalho/rodapé como partes do Word e margens da régua
   como `w:pgMar`. Ver `docx/generate.ts`.
-- **Importação** (`documentBuffer`): `mammoth` (BSD-2) converte o `.docx` em HTML.
-  Ver `docx/importDocx.ts`.
+- **Importação** (`documentBuffer`): `mammoth` (BSD-2) converte o corpo do `.docx`
+  em HTML. Cabeçalho e rodapé (incluindo imagens embutidas) são recuperados à
+  parte: o `.docx` é reaberto com `JSZip`, a parte `word/header*.xml`/`footer*.xml`
+  é reempacotada como um `word/document.xml` sintético apontando para as
+  relações da própria parte, e reenviada ao mammoth — assim as imagens saem como
+  `<img src="data:...">`, igual às do corpo. Como o mammoth não reconhece
+  `w:fldSimple` (e descarta o elemento inteiro, cache incluso), os campos
+  PAGE/NUMPAGES são desfeitos de volta para os tokens `[[PAGINA]]`/
+  `[[TOTAL_PAGINAS]]` antes desse envio (`restorePageFieldTokens` em
+  `docx/pageFields.ts`, inverso de `injectPageFields`). Ver `docx/importDocx.ts`.
 - **Régua**: arrasta margens de página (→ margens da seção do `.docx`) e recuos de
   parágrafo. Conversões px↔twips em `docx/units.ts`.
 
@@ -222,16 +230,20 @@ Implementado em `DocxEditor.tsx` (estado `selectedImg` + `frame`), sem tocar no
 - `mammoth` — BSD-2-Clause
 - `@mui/material` / `@mui/icons-material` — MIT
 - `buffer` (feross/buffer, polyfill do global `Buffer`) — MIT
-- `jszip` (pós-processamento dos campos de página no `.docx`) — MIT
+- `jszip` (pós-processamento dos campos de página e recuperação de
+  cabeçalho/rodapé na importação) — MIT
 
 ## Limitações conhecidas (v1)
 
 - `document` e `documentBuffer` são valores **iniciais** (componente não controlado,
   como editores em geral). Trocar essas props depois de montado **não** re-sincroniza
   o conteúdo já editado, exceto por um novo `documentBuffer` (que dispara reimportação).
-- Import de `.docx` externo via `mammoth` recupera apenas o **corpo**; cabeçalho e
-  rodapé de arquivos de terceiros não são reconstruídos. Para templates criados por
-  este editor, o `DocumentModel` é a fonte de verdade.
+- Import de `.docx` recupera corpo, cabeçalho e rodapé (com imagens). Isso cobre
+  tanto templates criados por este editor quanto, em base **melhor esforço**,
+  arquivos de terceiros com um único cabeçalho/rodapé "default" por seção — não
+  há suporte a variações por primeira página/página par nem a múltiplas seções
+  com cabeçalhos diferentes (nesses casos, o cabeçalho/rodapé pode não ser
+  recuperado, mas o corpo continua funcionando normalmente).
 - `document.execCommand` é depreciado (porém suportado em todos os browsers atuais);
   é a escolha deliberada para um editor "do zero" sem framework de edição.
 - Colar conteúdo do Word ainda não é sanitizado (escopo futuro).

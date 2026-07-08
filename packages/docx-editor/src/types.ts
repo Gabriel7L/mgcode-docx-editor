@@ -35,4 +35,6 @@ export interface DocxEditorHandle {
   save(): Promise<ArrayBuffer>;
   /** Retorna o modelo atual do editor. */
   getModel(): DocumentModel;
+  /** Insere `{{name}}` na posição atual do cursor (ou no corpo, se nada tiver foco). */
+  insertVariable(name: string): void;
 }

@@ -1,7 +1,8 @@
 import { createRef } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mammoth from 'mammoth';
+import { createTheme, ThemeProvider } from '@mui/material/styles';
 import DocxEditor from '../DocxEditor';
 import { createSpacerElement } from '../docx/pagination';
 import { DocxEditorHandle } from '../types';
@@ -52,6 +53,52 @@ describe('DocxEditor (componente)', () => {
     await waitFor(() =>
       expect(ref.current!.getModel().body).toContain('{{patientName}}')
     );
+  });
+
+  test('insertVariable() no ref adiciona o placeholder {{...}} ao corpo sem usar a toolbar', async () => {
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>Paciente: </p>', variables: ['patientName'] }}
+        mode="editing"
+      />
+    );
+
+    act(() => {
+      ref.current!.insertVariable('patientName');
+    });
+
+    await waitFor(() =>
+      expect(ref.current!.getModel().body).toContain('{{patientName}}')
+    );
+  });
+
+  test('o editor permanece no tema claro mesmo dentro de um ThemeProvider escuro', () => {
+    const darkTheme = createTheme({ palette: { mode: 'dark' } });
+    const { container } = render(
+      <ThemeProvider theme={darkTheme}>
+        <DocxEditor document={{ body: '<p>conteudo</p>' }} mode="editing" />
+      </ThemeProvider>
+    );
+
+    const page = container.querySelector('[data-page-index="0"]');
+    expect(page).not.toBeNull();
+    expect(getComputedStyle(page as Element).backgroundColor).toBe(
+      'rgb(255, 255, 255)'
+    );
+  });
+
+  test('o texto digitado no corpo comeca sempre em preto, mesmo dentro de um ThemeProvider escuro', () => {
+    const darkTheme = createTheme({ palette: { mode: 'dark' } });
+    render(
+      <ThemeProvider theme={darkTheme}>
+        <DocxEditor document={{ body: '<p>conteudo</p>' }} mode="editing" />
+      </ThemeProvider>
+    );
+
+    const body = screen.getByLabelText('Corpo do documento');
+    expect(getComputedStyle(body).color).toBe('rgb(0, 0, 0)');
   });
 
   test('getModel() nao inclui os espacadores de paginacao no corpo', () => {
