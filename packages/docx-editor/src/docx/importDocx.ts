@@ -108,6 +108,164 @@ function resolveDefaultPartPath(
   return target ? resolvePartPath(target) : null;
 }
 
+/**
+ * O mammoth só mapeia formatação "semântica" (estilos nomeados do Word) para
+ * HTML — alinhamento, cor e fonte diretos/locais (aplicados via toolbar, sem
+ * um estilo nomeado por trás, que é como este editor sempre formata) são
+ * descartados por design: `w:jc` é lido para `paragraph.alignment` mas nunca
+ * emitido no HTML; `w:rFonts`/`w:sz` são lidos para `run.font`/`run.fontSize`
+ * mas também nunca emitidos; `w:color` nem chega a ser lido. Sublinhado
+ * (`w:u`) É lido para `run.isUnderline`, mas ao contrário de negrito/itálico
+ * (que caem em `<strong>`/`<em>` por padrão mesmo sem configuração) não tem
+ * nenhuma tag HTML padrão associada — precisa de uma linha de `styleMap`
+ * (`u => u`) pra sequer aparecer. Não há opção do mammoth pra ligar nada
+ * disso automaticamente.
+ *
+ * Contornamos com dois mecanismos que a API pública do mammoth já suporta:
+ * - `transformDocument` roda sobre a árvore já parseada (onde `alignment` já
+ *   existe) e marca cada parágrafo sem `styleId` com um `styleId` sintético;
+ * - para cor/fonte/tamanho de fonte, como não entram no HTML de jeito nenhum
+ *   (cor nem entra no modelo), precisamos agir ANTES do mammoth ler o XML:
+ *   `injectDirectRunStyleRefs` injeta um único `w:rStyle` sintético por run
+ *   combinando as propriedades diretas encontradas (sem sobrescrever um
+ *   `w:rStyle` já existente) — combinadas num só porque um run só tem UM
+ *   `styleId`, então cor+fonte no mesmo run precisam da mesma referência.
+ *
+ * Em todos os casos, o `styleId` sintético é então resolvido via `styleMap`
+ * (que aceita atributos HTML arbitrários, ex. `[style='color: #ff0000']`) —
+ * sem precisar tocar em `word/styles.xml`, já que o casamento de `styleId` no
+ * mammoth é feito puramente contra o objeto em memória.
+ */
+const ALIGNMENT_TO_CSS: Record<string, string> = {
+  left: 'left',
+  center: 'center',
+  right: 'right',
+  both: 'justify',
+  distribute: 'justify',
+  // `start`/`end` são valores válidos de `w:jc` (equivalentes a left/right em
+  // documentos LTR) usados por alguns geradores além do Word.
+  start: 'left',
+  end: 'right',
+};
+
+const ALIGNMENT_STYLE_MAP_LINES = Object.keys(ALIGNMENT_TO_CSS).map(
+  (alignment) =>
+    `p.MgAlign${alignment} => p[style='text-align: ${ALIGNMENT_TO_CSS[alignment]}']:fresh`
+);
+
+/**
+ * Sublinhado (`run.isUnderline`) já é lido pelo mammoth, mas só vira HTML se
+ * houver uma linha de `styleMap` pra ele — negrito/itálico têm `<strong>`/
+ * `<em>` como fallback embutido no próprio mammoth; sublinhado não tem
+ * nenhum fallback.
+ */
+const UNDERLINE_STYLE_MAP_LINE = 'u => u';
+
+/** `styleMap` completo pra uma chamada do mammoth: linhas estáticas + as geradas para os runs desta parte. */
+function directFormattingStyleMap(runStyleMapLines: string[]): string[] {
+  return [
+    ...ALIGNMENT_STYLE_MAP_LINES,
+    UNDERLINE_STYLE_MAP_LINE,
+    ...runStyleMapLines,
+  ];
+}
+
+/** Nó genérico da árvore de documento do mammoth (parágrafo, tabela, célula...). */
+interface MammothNode {
+  type?: string;
+  alignment?: string | null;
+  styleId?: string | null;
+  children?: MammothNode[];
+}
+
+/** `transformDocument`: marca parágrafos com alinhamento direto (sem estilo nomeado) com um styleId sintético. */
+function preserveDirectAlignment<T extends MammothNode>(document: T): T {
+  const visit = (node: MammothNode | undefined): void => {
+    if (!node) return;
+    if (
+      node.type === 'paragraph' &&
+      node.alignment &&
+      !node.styleId &&
+      ALIGNMENT_TO_CSS[node.alignment]
+    ) {
+      node.styleId = `MgAlign${node.alignment}`;
+    }
+    node.children?.forEach(visit);
+  };
+  visit(document);
+  return document;
+}
+
+/**
+ * `(?:\w+:)?` (em vez de fixar `w:`) porque cabeçalho/rodapé gerados pela
+ * @turbodocx/html-to-docx variam o prefixo de namespace: o elemento pode vir
+ * sem prefixo (`<r>`, `<rPr>`, `<color>`, namespace default) e o ATRIBUTO
+ * `val` costuma vir com um prefixo gerado dinamicamente por elemento (ex.:
+ * `<color xmlns:ns3="..." ns3:val="00ff00"/>`) — nunca é estável. O corpo
+ * (`word/document.xml`) já usa `w:` em ambos. Aceitar qualquer prefixo (ou
+ * nenhum) cobre as três variantes sem precisar resolver namespaces de verdade
+ * (mesmo espírito best-effort do resto do arquivo).
+ *
+ * O `[^>]*>` de uma tag de abertura tipo `<rPr ...>` também bateria com uma
+ * `<rPr/>` self-closing (o `/` só seria mais um "atributo" para o regex) — e
+ * aí o `[\s\S]*?` do meio vazaria até o PRÓXIMO `</rPr>` real, que pode ser
+ * de outro run vários parágrafos à frente. O lookahead negativo garante que
+ * só casamos uma tag de abertura de verdade (sem `/` antes do `>`).
+ */
+const RUN_WITH_PROPERTIES_PATTERN =
+  /(<(?:\w+:)?r\b[^>]*>)(\s*<(?:\w+:)?rPr\b(?![^>]*\/>)[^>]*>)([\s\S]*?)(<\/(?:\w+:)?rPr>)/g;
+const RUN_COLOR_PATTERN =
+  /<(?:\w+:)?color\b[^>]*\s(?:\w+:)?val="([0-9A-Fa-f]{6})"/;
+const RUN_FONT_PATTERN =
+  /<(?:\w+:)?rFonts\b[^>]*\s(?:\w+:)?ascii="([^"]+)"/;
+const RUN_FONT_SIZE_PATTERN = /<(?:\w+:)?sz\b[^>]*\s(?:\w+:)?val="([0-9]+)"/;
+const RUN_STYLE_PATTERN = /<(?:\w+:)?rStyle\b/;
+
+/**
+ * Injeta um `w:rStyle` sintético (ex.: `MgFmt0`) nos runs com cor/fonte/
+ * tamanho de fonte diretos e sem `w:rStyle` próprio, combinando TODAS as
+ * propriedades diretas encontradas numa única referência (um run só tem um
+ * `styleId`), para o mammoth conseguir "ver" essa formatação via `styleId`
+ * (ver comentário acima). Retorna o XML reescrito e as linhas de `styleMap`
+ * (uma por combinação distinta de propriedades encontrada).
+ */
+function injectDirectRunStyleRefs(xml: string): {
+  xml: string;
+  styleMapLines: string[];
+} {
+  const idByDeclaration = new Map<string, string>();
+  const rewritten = xml.replace(
+    RUN_WITH_PROPERTIES_PATTERN,
+    (match, openRun, openRPr, rPrContent, closeRPr) => {
+      if (RUN_STYLE_PATTERN.test(rPrContent)) return match;
+
+      const declarations: string[] = [];
+      const colorMatch = RUN_COLOR_PATTERN.exec(rPrContent);
+      if (colorMatch) declarations.push(`color: #${colorMatch[1].toUpperCase()}`);
+      const fontMatch = RUN_FONT_PATTERN.exec(rPrContent);
+      if (fontMatch) declarations.push(`font-family: "${fontMatch[1]}"`);
+      const fontSizeMatch = RUN_FONT_SIZE_PATTERN.exec(rPrContent);
+      if (fontSizeMatch) {
+        declarations.push(`font-size: ${parseInt(fontSizeMatch[1], 10) / 2}pt`);
+      }
+      if (declarations.length === 0) return match;
+
+      const declaration = declarations.join('; ');
+      let id = idByDeclaration.get(declaration);
+      if (!id) {
+        id = `MgFmt${idByDeclaration.size}`;
+        idByDeclaration.set(declaration, id);
+      }
+      return `${openRun}${openRPr}<w:rStyle w:val="${id}"/>${rPrContent}${closeRPr}`;
+    }
+  );
+  const styleMapLines = Array.from(
+    idByDeclaration,
+    ([declaration, id]) => `r.${id} => span[style='${declaration}']`
+  );
+  return { xml: rewritten, styleMapLines };
+}
+
 /** Extrai os atributos (com o espaço à frente) e o conteúdo interno do elemento raiz de um XML OOXML. */
 function extractRootElement(xml: string): { attrs: string; content: string } {
   const match = xml.match(
@@ -159,7 +317,9 @@ async function partToHtml(
 
     const partXml = await partFile.async('string');
     const { attrs: rootAttrs, content } = extractRootElement(partXml);
-    const bodyContent = restorePageFieldTokens(content);
+    const { xml: bodyContent, styleMapLines } = injectDirectRunStyleRefs(
+      restorePageFieldTokens(content)
+    );
     const documentAttrs = ensureWNamespace(rootAttrs);
     const fakeDocumentXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -179,7 +339,11 @@ async function partToHtml(
     const fakeBuffer = await zip.generateAsync({ type: 'arraybuffer' });
 
     const { value } = await mammoth.convertToHtml(
-      toMammothInput(fakeBuffer) as never
+      toMammothInput(fakeBuffer) as never,
+      {
+        transformDocument: preserveDirectAlignment,
+        styleMap: directFormattingStyleMap(styleMapLines),
+      }
     );
     return value;
   } catch {
@@ -200,18 +364,31 @@ async function partToHtml(
 export async function bufferToModel(
   buffer: ArrayBuffer
 ): Promise<DocumentModel> {
-  const { value: bodyHtml } = await mammoth.convertToHtml(
-    toMammothInput(buffer) as never
-  );
-
   const zip = await JSZip.loadAsync(buffer);
   const documentFile = zip.file('word/document.xml');
   const documentRelsFile = zip.file('word/_rels/document.xml.rels');
   if (!documentFile || !documentRelsFile) {
+    const { value: bodyHtml } = await mammoth.convertToHtml(
+      toMammothInput(buffer) as never
+    );
     return { body: bodyHtml };
   }
   const documentXml = await documentFile.async('string');
   const documentRelsXml = await documentRelsFile.async('string');
+
+  const { xml: colorAwareDocumentXml, styleMapLines } =
+    injectDirectRunStyleRefs(documentXml);
+  zip.file('word/document.xml', colorAwareDocumentXml);
+  const colorAwareBuffer = await zip.generateAsync({ type: 'arraybuffer' });
+  zip.file('word/document.xml', documentXml);
+
+  const { value: bodyHtml } = await mammoth.convertToHtml(
+    toMammothInput(colorAwareBuffer) as never,
+    {
+      transformDocument: preserveDirectAlignment,
+      styleMap: directFormattingStyleMap(styleMapLines),
+    }
+  );
 
   const headerPath = resolveDefaultPartPath(
     documentXml,

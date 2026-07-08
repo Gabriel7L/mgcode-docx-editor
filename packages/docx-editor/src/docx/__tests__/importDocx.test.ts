@@ -263,6 +263,112 @@ describe('bufferToModel (import de .docx existente)', () => {
     expect(model.footer).toBeUndefined();
   });
 
+  test('mantém o alinhamento centralizado do corpo após reimportar', async () => {
+    const original: DocumentModel = {
+      body: '<p style="text-align: center">Texto centralizado</p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/text-align:\s*center/i);
+  });
+
+  test('mantém alinhamento à direita e justificado do corpo após reimportar', async () => {
+    const original: DocumentModel = {
+      body:
+        '<p style="text-align: right">Texto à direita</p>' +
+        '<p style="text-align: justify">Texto justificado</p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/text-align:\s*right/i);
+    expect(model.body).toMatch(/text-align:\s*justify/i);
+  });
+
+  test('mantém alinhamento expresso como start/end (w:jc de alguns geradores além do Word)', async () => {
+    const original: DocumentModel = {
+      body: '<p style="text-align: right">Texto à direita</p>',
+    };
+    const buf = await modelToDocx(original);
+    const zip = await JSZip.loadAsync(buf);
+    const documentXml = await zip.file('word/document.xml')!.async('string');
+    // Simula um gerador que usa "end" em vez de "right" (ambos válidos em w:jc).
+    zip.file('word/document.xml', documentXml.replace('w:val="right"', 'w:val="end"'));
+    const patchedBuf = await zip.generateAsync({ type: 'arraybuffer' });
+
+    const model = await bufferToModel(patchedBuf);
+
+    expect(model.body).toMatch(/text-align:\s*right/i);
+  });
+
+  test('mantém cores de texto distintas do corpo após reimportar', async () => {
+    const original: DocumentModel = {
+      body:
+        '<p><span style="color: #ff0000">Texto vermelho</span></p>' +
+        '<p><span style="color: #0000ff">Texto azul</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/color:\s*#ff0000/i);
+    expect(model.body).toMatch(/color:\s*#0000ff/i);
+  });
+
+  test('mantém sublinhado do corpo após reimportar', async () => {
+    const original: DocumentModel = {
+      body: '<p><span style="text-decoration: underline">Texto sublinhado</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/<u>[^<]*Texto sublinhado[^<]*<\/u>/);
+  });
+
+  test('mantém a família da fonte do corpo após reimportar', async () => {
+    const original: DocumentModel = {
+      body: '<p><span style="font-family: Arial">Texto Arial</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/font-family:\s*[^>]*Arial/i);
+  });
+
+  test('mantém cor e fonte juntas no mesmo texto após reimportar', async () => {
+    const original: DocumentModel = {
+      body:
+        '<p><span style="color: #ff0000; font-family: Arial">Texto vermelho Arial</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/color:\s*#ff0000/i);
+    expect(model.body).toMatch(/font-family:\s*[^>]*Arial/i);
+  });
+
+  test('mantém alinhamento e cor do texto no rodapé após reimportar', async () => {
+    const original: DocumentModel = {
+      body: '<p>Corpo</p>',
+      footer:
+        '<p style="text-align: center">' +
+        '<span style="color: #00ff00">Rodapé verde centralizado</span>' +
+        '</p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.footer).toMatch(/text-align:\s*center/i);
+    expect(model.footer).toMatch(/color:\s*#00ff00/i);
+  });
+
   test('sempre fornece arrayBuffer ao mammoth (necessario no build de browser dos bundlers)', async () => {
     // O campo "browser" do package.json do mammoth troca o unzip do Node pelo
     // do navegador em qualquer app empacotada com webpack/vite — e a versão
@@ -277,8 +383,12 @@ describe('bufferToModel (import de .docx existente)', () => {
     const buf = await modelToDocx({ body: '<p>ok</p>' });
     await bufferToModel(buf);
 
+    // O buffer é reempacotado (via JSZip) antes de chegar ao mammoth, então
+    // não é mais o mesmo objeto de `buf` — o que importa é que a chave
+    // `arrayBuffer` continue sendo enviada com um ArrayBuffer de verdade.
     expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({ arrayBuffer: buf })
+      expect.objectContaining({ arrayBuffer: expect.any(ArrayBuffer) }),
+      expect.anything()
     );
 
     spy.mockRestore();

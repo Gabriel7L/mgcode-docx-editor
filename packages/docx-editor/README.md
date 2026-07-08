@@ -80,7 +80,15 @@ interface DocumentModel {
   `w:fldSimple` (e descarta o elemento inteiro, cache incluso), os campos
   PAGE/NUMPAGES são desfeitos de volta para os tokens `[[PAGINA]]`/
   `[[TOTAL_PAGINAS]]` antes desse envio (`restorePageFieldTokens` em
-  `docx/pageFields.ts`, inverso de `injectPageFields`). Ver `docx/importDocx.ts`.
+  `docx/pageFields.ts`, inverso de `injectPageFields`). O mammoth por padrão só
+  mapeia formatação semântica (estilos nomeados) e descarta alinhamento de
+  parágrafo, cor de texto, fonte e tamanho de fonte **diretos** (aplicados via
+  toolbar, sem estilo nomeado por trás); sublinhado é lido mas não tem tag HTML
+  padrão associada. Contornado com `transformDocument` (marca parágrafos
+  alinhados com um `styleId` sintético) e reescrita do XML antes do envio
+  (injeta um único `w:rStyle` sintético por run combinando cor/fonte/tamanho
+  diretos, já que um run só tem um `styleId`), resolvidos via `styleMap`
+  dinâmico + a linha estática `u => u`. Ver `docx/importDocx.ts`.
 - **Régua**: arrasta margens de página (→ margens da seção do `.docx`) e recuos de
   parágrafo. Conversões px↔twips em `docx/units.ts`.
 
@@ -244,6 +252,13 @@ Implementado em `DocxEditor.tsx` (estado `selectedImg` + `frame`), sem tocar no
   há suporte a variações por primeira página/página par nem a múltiplas seções
   com cabeçalhos diferentes (nesses casos, o cabeçalho/rodapé pode não ser
   recuperado, mas o corpo continua funcionando normalmente).
+- Alinhamento de parágrafo, cor de texto, fonte, tamanho de fonte e sublinhado
+  **diretos** (sem estilo nomeado do Word por trás) são recuperados na
+  importação. Casos fora de escopo, também melhor esforço: um parágrafo/run
+  com um estilo nomeado do Word (Heading, Hyperlink, Strong etc.) que
+  **também** tenha alinhamento/cor/fonte sobrescritos diretamente não recupera
+  esse override; cor via tema (`w:themeColor` sem `w:val` hex) ou
+  `w:val="auto"` também não é recuperada.
 - `document.execCommand` é depreciado (porém suportado em todos os browsers atuais);
   é a escolha deliberada para um editor "do zero" sem framework de edição.
 - Colar conteúdo do Word ainda não é sanitizado (escopo futuro).
