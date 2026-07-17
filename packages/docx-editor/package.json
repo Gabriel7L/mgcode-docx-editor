@@ -1,6 +1,6 @@
 {
   "name": "mgcode-docx-editor",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "description": "WYSIWYG .docx template editor (React) with {{variable}} placeholder support, built for docxtemplater/LibreOffice pipelines.",
   "license": "MIT",
   "main": "./dist/index.js",

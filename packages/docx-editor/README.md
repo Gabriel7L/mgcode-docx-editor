@@ -70,7 +70,13 @@ interface DocumentModel {
   via `PAGE_SIZE_A4_TWIPS` em `docx/generate.ts`).
 - **Exportação** (`save()`): `@turbodocx/html-to-docx` (MIT) converte o HTML das
   regiões em `.docx`, com cabeçalho/rodapé como partes do Word e margens da régua
-  como `w:pgMar`. Ver `docx/generate.ts`.
+  como `w:pgMar`. A lib reconhece `font-weight`/`text-decoration` diretos num
+  `style=""` (negrito/sublinhado), mas não tem tratamento para `font-style` —
+  só reconhece itálico via tag semântica (`<em>`/`<i>`). Como o editor sempre
+  aplica formatação com `styleWithCSS` ligado (`editorCommands.ts`), itálico
+  vira `font-style: italic` num `<span>`, que a lib descartaria silenciosamente;
+  contornado envolvendo esse conteúdo em `<em>` antes da conversão
+  (`wrapItalicElements` em `docx/generate.ts`). Ver `docx/generate.ts`.
 - **Importação** (`documentBuffer`): `mammoth` (BSD-2) converte o corpo do `.docx`
   em HTML. Cabeçalho e rodapé (incluindo imagens embutidas) são recuperados à
   parte: o `.docx` é reaberto com `JSZip`, a parte `word/header*.xml`/`footer*.xml`
@@ -88,7 +94,12 @@ interface DocumentModel {
   alinhados com um `styleId` sintético) e reescrita do XML antes do envio
   (injeta um único `w:rStyle` sintético por run combinando cor/fonte/tamanho
   diretos, já que um run só tem um `styleId`), resolvidos via `styleMap`
-  dinâmico + a linha estática `u => u`. Ver `docx/importDocx.ts`.
+  dinâmico + a linha estática `u => u`. O tamanho de exibição das imagens
+  (`wp:extent`) também é descartado pelo mammoth — recuperado anexando um
+  marcador com o tamanho em px ao `descr` do `wp:docPr` (único dado por imagem
+  que o mammoth carrega até o HTML, como `alt`) e convertendo-o em
+  `style="width/height"` na `<img>` depois da conversão. Ver
+  `docx/importDocx.ts`.
 - **Régua**: arrasta margens de página (→ margens da seção do `.docx`) e recuos de
   parágrafo. Conversões px↔twips em `docx/units.ts`.
 
@@ -223,10 +234,13 @@ Implementado em `DocxEditor.tsx` (estado `selectedImg` + `frame`), sem tocar no
   compensado pelo zoom e a largura é limitada entre 20px e a largura da região.
   No `mouseup`, a altura é **fixada em px** (`style.height`) e
   `handleContentChanged()` dispara repaginação + sincronização dos espelhos.
-- **Caminho até o `.docx`**: a exportação (`@turbodocx/html-to-docx`) lê o
-  `style="width/height"` em px da imagem e converte px→EMU (1px = 9525 EMU) no
-  `wp:extent` — o tamanho redimensionado vai para o arquivo. Há teste de
-  caracterização em `docx/__tests__/generate.test.ts`.
+- **Caminho até o `.docx` (ida e volta)**: a exportação (`@turbodocx/html-to-docx`)
+  lê o `style="width/height"` em px da imagem e converte px→EMU (1px = 9525 EMU)
+  no `wp:extent` — o tamanho redimensionado vai para o arquivo. Na reimportação,
+  o `wp:extent` é convertido de volta para `style="width/height"` em px
+  (`emuToPx` em `docx/units.ts`), então o resize sobrevive ao ciclo
+  salvar→reimportar. Testes em `docx/__tests__/generate.test.ts` (ida) e
+  `docx/__tests__/importDocx.test.ts` (volta).
 - **Deseleção automática**: ao clicar fora, ao reimportar um `.docx`
   (`docVersion` muda) ou se a imagem sair do DOM (`img.isConnected` é checado
   em `updateFrame()`); a moldura também é reposicionada quando layout, margens
@@ -259,6 +273,10 @@ Implementado em `DocxEditor.tsx` (estado `selectedImg` + `frame`), sem tocar no
   **também** tenha alinhamento/cor/fonte sobrescritos diretamente não recupera
   esse override; cor via tema (`w:themeColor` sem `w:val` hex) ou
   `w:val="auto"` também não é recuperada.
+- O tamanho de exibição das imagens (`wp:extent` de `wp:inline`/`wp:anchor`) é
+  recuperado na importação. Fora de escopo (melhor esforço): imagens VML
+  legadas (`w:pict`) e drawings sem `wp:docPr` ou sem `wp:extent` importam no
+  tamanho natural do arquivo de mídia.
 - `document.execCommand` é depreciado (porém suportado em todos os browsers atuais);
   é a escolha deliberada para um editor "do zero" sem framework de edição.
 - Colar conteúdo do Word ainda não é sanitizado (escopo futuro).

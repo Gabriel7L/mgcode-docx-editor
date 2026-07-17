@@ -2,6 +2,7 @@ import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import { DocumentModel } from '../types';
 import { restorePageFieldTokens } from './pageFields';
+import { emuToPx } from './units';
 
 const WORDPROCESSINGML_NS =
   'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -266,6 +267,81 @@ function injectDirectRunStyleRefs(xml: string): {
   return { xml: rewritten, styleMapLines };
 }
 
+/**
+ * O mammoth descarta o tamanho de exibição das imagens (`wp:extent`) — a
+ * `<img>` gerada só tem `src`/`alt`, então o browser renderiza no tamanho
+ * natural do arquivo de mídia, perdendo qualquer resize salvo no .docx.
+ *
+ * Único dado por imagem que o mammoth carrega do XML até o HTML é o texto
+ * alternativo (`wp:docPr@descr`, com fallback para `@title`, vira `alt`).
+ * Aproveitamos esse canal: antes do mammoth, `injectImageSizeMarkers` anexa
+ * ao `descr` um marcador `{mgsz:LxA}` com o tamanho em px lido do
+ * `wp:extent`; depois, `applyImageSizeMarkers` move o marcador do `alt` para
+ * `style="width/height"` (o mesmo contrato px que o resize do editor grava e
+ * a exportação lê de volta para `wp:extent`). Correspondência exata por
+ * imagem, sem depender da ordem em que o mammoth as emite.
+ *
+ * Best-effort na mesma linha do resto do arquivo: cobre `wp:inline` e
+ * `wp:anchor` (ambos têm `wp:extent` e `wp:docPr`); drawings sem `wp:docPr`
+ * ou sem `wp:extent`, e imagens VML legadas (`w:pict`), ficam sem tamanho.
+ */
+const DRAWING_PATTERN =
+  /<(?:\w+:)?drawing\b[^>]*>[\s\S]*?<\/(?:\w+:)?drawing>/g;
+const EXTENT_CX_PATTERN = /<(?:\w+:)?extent\b[^>]*\bcx="(\d+)"/;
+const EXTENT_CY_PATTERN = /<(?:\w+:)?extent\b[^>]*\bcy="(\d+)"/;
+const DOC_PR_PATTERN = /<(?:\w+:)?docPr\b[^>]*\/?>/;
+const DESCR_ATTR_PATTERN = /\sdescr="([^"]*)"/;
+const TITLE_ATTR_PATTERN = /\stitle="([^"]*)"/;
+const SIZE_MARKER_PATTERN = /\{mgsz:(\d+)x(\d+)\}$/;
+
+/**
+ * Anexa `{mgsz:LxA}` ao `descr` de cada `wp:docPr` cujo drawing tem
+ * `wp:extent`. Quando o `descr` está ausente/vazio mas há `title`, o marcador
+ * é anexado ao valor do `title` — preservando o fallback do mammoth (que só
+ * usa `title` quando `descr` é vazio) sem perder o texto alternativo.
+ */
+function injectImageSizeMarkers(xml: string): string {
+  return xml.replace(DRAWING_PATTERN, (drawing) => {
+    const cx = EXTENT_CX_PATTERN.exec(drawing);
+    const cy = EXTENT_CY_PATTERN.exec(drawing);
+    if (!cx || !cy) return drawing;
+    const width = emuToPx(parseInt(cx[1], 10));
+    const height = emuToPx(parseInt(cy[1], 10));
+    if (width <= 0 || height <= 0) return drawing;
+    const marker = `{mgsz:${width}x${height}}`;
+
+    return drawing.replace(DOC_PR_PATTERN, (docPr) => {
+      const descr = DESCR_ATTR_PATTERN.exec(docPr)?.[1] ?? '';
+      const altText =
+        descr.trim().length > 0
+          ? descr
+          : TITLE_ATTR_PATTERN.exec(docPr)?.[1] ?? '';
+      const attr = ` descr="${altText}${marker}"`;
+      return DESCR_ATTR_PATTERN.test(docPr)
+        ? docPr.replace(DESCR_ATTR_PATTERN, () => attr)
+        : docPr.replace(/\s*(\/?>)$/, (_m, close) => `${attr}${close}`);
+    });
+  });
+}
+
+/**
+ * Converte o marcador `{mgsz:LxA}` deixado no `alt` pelo mammoth em
+ * `style="width/height"` na própria `<img>`, restaurando o `alt` original
+ * (ou removendo-o, se a imagem não tinha texto alternativo).
+ */
+function applyImageSizeMarkers(html: string): string {
+  return html.replace(/<img\b[^>]*>/g, (img) => {
+    const altMatch = /\salt="([^"]*)"/.exec(img);
+    const marker = altMatch && SIZE_MARKER_PATTERN.exec(altMatch[1]);
+    if (!altMatch || !marker) return img;
+    const alt = altMatch[1].slice(0, -marker[0].length);
+    const style = ` style="width: ${marker[1]}px; height: ${marker[2]}px;"`;
+    return img
+      .replace(altMatch[0], alt ? ` alt="${alt}"` : '')
+      .replace(/\s*(\/?>)$/, (_m, close) => `${style} ${close}`);
+  });
+}
+
 /** Extrai os atributos (com o espaço à frente) e o conteúdo interno do elemento raiz de um XML OOXML. */
 function extractRootElement(xml: string): { attrs: string; content: string } {
   const match = xml.match(
@@ -318,7 +394,7 @@ async function partToHtml(
     const partXml = await partFile.async('string');
     const { attrs: rootAttrs, content } = extractRootElement(partXml);
     const { xml: bodyContent, styleMapLines } = injectDirectRunStyleRefs(
-      restorePageFieldTokens(content)
+      injectImageSizeMarkers(restorePageFieldTokens(content))
     );
     const documentAttrs = ensureWNamespace(rootAttrs);
     const fakeDocumentXml =
@@ -345,7 +421,7 @@ async function partToHtml(
         styleMap: directFormattingStyleMap(styleMapLines),
       }
     );
-    return value;
+    return applyImageSizeMarkers(value);
   } catch {
     return undefined;
   }
@@ -377,18 +453,19 @@ export async function bufferToModel(
   const documentRelsXml = await documentRelsFile.async('string');
 
   const { xml: colorAwareDocumentXml, styleMapLines } =
-    injectDirectRunStyleRefs(documentXml);
+    injectDirectRunStyleRefs(injectImageSizeMarkers(documentXml));
   zip.file('word/document.xml', colorAwareDocumentXml);
   const colorAwareBuffer = await zip.generateAsync({ type: 'arraybuffer' });
   zip.file('word/document.xml', documentXml);
 
-  const { value: bodyHtml } = await mammoth.convertToHtml(
+  const { value: rawBodyHtml } = await mammoth.convertToHtml(
     toMammothInput(colorAwareBuffer) as never,
     {
       transformDocument: preserveDirectAlignment,
       styleMap: directFormattingStyleMap(styleMapLines),
     }
   );
+  const bodyHtml = applyImageSizeMarkers(rawBodyHtml);
 
   const headerPath = resolveDefaultPartPath(
     documentXml,

@@ -329,6 +329,69 @@ describe('bufferToModel (import de .docx existente)', () => {
     expect(model.body).toMatch(/<u>[^<]*Texto sublinhado[^<]*<\/u>/);
   });
 
+  test('mantém itálico do corpo após reimportar', async () => {
+    // Reproduz a marcação real do editor: execCommand('italic') com
+    // styleWithCSS ligado gera `font-style: italic` num span, não uma tag
+    // <em>/<i> semântica.
+    const original: DocumentModel = {
+      body: '<p><span style="font-style: italic">Texto italico</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/<em>[^<]*Texto italico[^<]*<\/em>/);
+  });
+
+  test('mantém itálico do corpo quando o style usa aspas simples (HTML colado de outra origem)', async () => {
+    const original: DocumentModel = {
+      body: "<p><span style='font-style: italic'>Texto italico</span></p>",
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.body).toMatch(/<em>[^<]*Texto italico[^<]*<\/em>/);
+  });
+
+  test('mantém itálico e cor juntos quando o itálico envolve um span aninhado', async () => {
+    // Um span de itálico com um span de cor aninhado dentro é a forma mais
+    // provável de gerar HTML no editor quando se combina formatação sobre
+    // seleções parcialmente sobrepostas. Um regex non-greedy ingênuo (tipo
+    // `<span[^>]*italic[^>]*>(.*?)</span>`) pararia no primeiro `</span>` —
+    // o do span de cor aninhado — e deixaria " depois" fora do itálico.
+    const original: DocumentModel = {
+      body:
+        '<p><span style="font-style: italic">antes ' +
+        '<span style="color: #ff0000">colorido</span> depois</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    // O mammoth emite um <em> por run na reimportação (não um único <em>
+    // contínuo envolvendo o span de cor aninhado) — mas as três partes do
+    // texto ("antes", "colorido", "depois") continuam em itálico, e a cor
+    // do span aninhado é preservada.
+    expect(model.body).toMatch(/<em>antes\s*<\/em>/);
+    expect(model.body).toMatch(
+      /<span[^>]*style="color:\s*#ff0000"[^>]*><em>colorido<\/em><\/span>/i
+    );
+    expect(model.body).toMatch(/<em>\s*depois<\/em>/);
+  });
+
+  test('mantém itálico do rodapé após reimportar', async () => {
+    const original: DocumentModel = {
+      body: '<p>Corpo</p>',
+      footer: '<p><span style="font-style: italic">Rodapé itálico</span></p>',
+    };
+    const buf = await modelToDocx(original);
+
+    const model = await bufferToModel(buf);
+
+    expect(model.footer).toMatch(/<em>[^<]*Rodapé itálico[^<]*<\/em>/);
+  });
+
   test('mantém a família da fonte do corpo após reimportar', async () => {
     const original: DocumentModel = {
       body: '<p><span style="font-family: Arial">Texto Arial</span></p>',
@@ -367,6 +430,162 @@ describe('bufferToModel (import de .docx existente)', () => {
 
     expect(model.footer).toMatch(/text-align:\s*center/i);
     expect(model.footer).toMatch(/color:\s*#00ff00/i);
+  });
+
+  describe('tamanho de imagem (wp:extent) após reimportar', () => {
+    const tinyPng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    /** Cabeçalho no formato do Word com uma imagem cujo <wp:inline>/<wp:anchor> é configurável. */
+    async function wordStyleHeaderDocx(
+      inlineContent: string,
+      wrap: 'inline' | 'anchor' = 'inline'
+    ): Promise<ArrayBuffer> {
+      const buf = await modelToDocx({ body: '<p>Corpo</p>' });
+      const zip = await JSZip.loadAsync(buf);
+      zip.file('word/media/sized.png', tinyPng, { base64: true });
+      zip.file(
+        'word/header1.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<w:hdr ' +
+          'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+          'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+          'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+          'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+          `<w:p><w:r><w:drawing><wp:${wrap}>` +
+          inlineContent +
+          '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+          '<pic:pic><pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill></pic:pic>' +
+          `</a:graphicData></a:graphic></wp:${wrap}></w:drawing></w:r></w:p>` +
+          '</w:hdr>'
+      );
+      zip.file(
+        'word/_rels/header1.xml.rels',
+        addRelationship(EMPTY_RELS, {
+          id: 'rId1',
+          type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image',
+          target: 'media/sized.png',
+        })
+      );
+      const documentXml = await zip.file('word/document.xml')!.async('string');
+      zip.file(
+        'word/document.xml',
+        addReference(documentXml, 'headerReference', {
+          id: 'rIdSized',
+          type: 'default',
+        })
+      );
+      const documentRels = await zip
+        .file('word/_rels/document.xml.rels')!
+        .async('string');
+      zip.file(
+        'word/_rels/document.xml.rels',
+        addRelationship(documentRels, {
+          id: 'rIdSized',
+          type: HEADER_REL_TYPE,
+          target: 'header1.xml',
+        })
+      );
+      return zip.generateAsync({ type: 'arraybuffer' });
+    }
+
+    /** Style da primeira <img> do HTML (a ordem das declarações não importa). */
+    const imgStyle = (html: string | undefined) =>
+      /<img[^>]*style="([^"]*)"/i.exec(html ?? '')?.[1] ?? '';
+
+    /** Afirma que a primeira <img> tem width e height (px) no style. */
+    const expectImgSized = (html: string | undefined, w: number, h: number) => {
+      expect(imgStyle(html)).toMatch(new RegExp(`width:\\s*${w}px`));
+      expect(imgStyle(html)).toMatch(new RegExp(`height:\\s*${h}px`));
+    };
+
+    test('mantém o tamanho redimensionado da imagem do corpo', async () => {
+      const original: DocumentModel = {
+        body: `<p>Logo:</p><img src="data:image/png;base64,${tinyPng}" style="width:300px;height:200px">`,
+      };
+      const buf = await modelToDocx(original);
+
+      const model = await bufferToModel(buf);
+
+      expectImgSized(model.body, 300, 200);
+      // A imagem original não tinha texto alternativo — não deve ganhar um.
+      expect(model.body).not.toMatch(/<img[^>]*\salt=/);
+    });
+
+    test('mantém tamanhos distintos das imagens do cabeçalho e do rodapé', async () => {
+      const original: DocumentModel = {
+        header: `<p>Cab<img src="data:image/png;base64,${tinyPng}" style="width:120px;height:80px"></p>`,
+        body: '<p>Corpo</p>',
+        footer: `<p>Rod<img src="data:image/png;base64,${tinyPng}" style="width:60px;height:40px"></p>`,
+      };
+      const buf = await modelToDocx(original);
+
+      const model = await bufferToModel(buf);
+
+      expectImgSized(model.header, 120, 80);
+      expectImgSized(model.footer, 60, 40);
+    });
+
+    test('aplica o wp:extent de um .docx no formato do Word preservando o texto alternativo', async () => {
+      // 300×200 px = 2857500×1905000 EMU (1px = 9525 EMU).
+      const patchedBuf = await wordStyleHeaderDocx(
+        '<wp:extent cx="2857500" cy="1905000"/>' +
+          '<wp:docPr id="1" name="Imagem 1" descr="Logo do hospital"/>'
+      );
+
+      const model = await bufferToModel(patchedBuf);
+
+      expectImgSized(model.header, 300, 200);
+      expect(model.header).toMatch(/<img[^>]*alt="Logo do hospital"/);
+    });
+
+    test('aplica o wp:extent quando o wp:docPr não tem descr, sem inventar alt', async () => {
+      const patchedBuf = await wordStyleHeaderDocx(
+        '<wp:extent cx="2857500" cy="1905000"/>' +
+          '<wp:docPr id="1" name="Imagem 1"/>'
+      );
+
+      const model = await bufferToModel(patchedBuf);
+
+      expectImgSized(model.header, 300, 200);
+      expect(model.header).not.toMatch(/<img[^>]*\salt=/);
+    });
+
+    test('aplica o wp:extent preservando o title como alt (fallback do mammoth quando não há descr)', async () => {
+      const patchedBuf = await wordStyleHeaderDocx(
+        '<wp:extent cx="2857500" cy="1905000"/>' +
+          '<wp:docPr id="1" name="Imagem 1" title="Logo"/>'
+      );
+
+      const model = await bufferToModel(patchedBuf);
+
+      expectImgSized(model.header, 300, 200);
+      expect(model.header).toMatch(/<img[^>]*alt="Logo"/);
+    });
+
+    test('aplica o wp:extent também em imagem flutuante (wp:anchor)', async () => {
+      const patchedBuf = await wordStyleHeaderDocx(
+        '<wp:extent cx="2857500" cy="1905000"/>' +
+          '<wp:docPr id="1" name="Imagem 1"/>',
+        'anchor'
+      );
+
+      const model = await bufferToModel(patchedBuf);
+
+      expectImgSized(model.header, 300, 200);
+    });
+
+    test('importa sem tamanho (e sem quebrar) um drawing sem wp:extent', async () => {
+      const patchedBuf = await wordStyleHeaderDocx(
+        '<wp:docPr id="1" name="Imagem 1"/>'
+      );
+
+      const model = await bufferToModel(patchedBuf);
+
+      expect(model.header).toMatch(/<img[^>]+src="data:image\//);
+      expect(model.header).not.toMatch(/<img[^>]*width/i);
+    });
   });
 
   test('sempre fornece arrayBuffer ao mammoth (necessario no build de browser dos bundlers)', async () => {

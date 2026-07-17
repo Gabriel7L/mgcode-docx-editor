@@ -179,7 +179,6 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       () => documentModel ?? { body: '' }
     );
     const [docVersion, setDocVersion] = useState(0);
-    const [loading, setLoading] = useState(false);
     const [zoom, setZoom] = useState(1);
     const [margins, setMargins] = useState<PageMarginsTwips>(DEFAULT_MARGINS);
     const [indent, setIndent] = useState<ParagraphIndentTwips>(EMPTY_INDENT);
@@ -297,7 +296,6 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
     useEffect(() => {
       if (!documentBuffer) return;
       let cancelled = false;
-      setLoading(true);
       bufferToModel(documentBuffer)
         .then((imported) => {
           if (cancelled) return;
@@ -307,9 +305,6 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
             footer: imported.footer ?? '',
           });
           setDocVersion((v) => v + 1);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
         });
       return () => {
         cancelled = true;
@@ -833,21 +828,6 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
               </Box>
             )}
 
-            {loading && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  bgcolor: 'rgba(255,255,255,0.6)',
-                  zIndex: 3,
-                }}
-              >
-                <CircularProgress />
-              </Box>
-            )}
           </Box>
         </Box>
       </Box>

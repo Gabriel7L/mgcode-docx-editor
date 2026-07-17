@@ -46,6 +46,84 @@ function wrapBody(bodyHtml: string): string {
 }
 
 /**
+ * A @turbodocx/html-to-docx lê `font-weight`/`text-decoration` diretos num
+ * `style=""` (negrito/sublinhado), mas não tem NENHUM tratamento para
+ * `font-style` — só reconhece itálico via tag semântica (`<em>`/`<i>`).
+ * Como o editor sempre aplica formatação com `styleWithCSS` ligado (ver
+ * `editorCommands.ts`), `execCommand('italic')` gera `font-style: italic`
+ * num `<span>`, não uma tag semântica — e a lib descarta essa formatação
+ * silenciosamente. O mesmo vale para HTML colado de outra origem.
+ *
+ * Contornamos envolvendo o conteúdo de qualquer elemento com
+ * `font-style: italic|oblique` em `<em>`, que a lib já sabe interpretar.
+ */
+const OPEN_TAG_PATTERN = /<([a-zA-Z][\w-]*)\b([^>]*?)(\/?)>/g;
+const STYLE_ATTR_PATTERN = /\sstyle\s*=\s*"([^"]*)"|\sstyle\s*=\s*'([^']*)'/i;
+const ITALIC_STYLE_PATTERN = /font-style\s*:\s*(italic|oblique)\b/i;
+
+/**
+ * Encontra a tag de fechamento que corresponde à tag de abertura de
+ * `tagName` que termina em `fromIndex`, contando profundidade só para o
+ * mesmo nome de tag (tags de outros nomes aninhadas dentro não afetam a
+ * contagem) — necessário porque a marcação real do editor pode aninhar o
+ * mesmo tipo de tag (ex.: `<span>` de itálico contendo um `<span>` de cor).
+ */
+function findMatchingCloseIndex(
+  html: string,
+  tagName: string,
+  fromIndex: number
+): number | null {
+  const tagPattern = new RegExp(`<(/?)${tagName}\\b[^>]*?(/?)>`, 'gi');
+  tagPattern.lastIndex = fromIndex;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = tagPattern.exec(html))) {
+    const isClosing = match[1] === '/';
+    const isSelfClosing = match[2] === '/';
+    if (isClosing) {
+      depth -= 1;
+      if (depth === 0) return match.index;
+    } else if (!isSelfClosing) {
+      depth += 1;
+    }
+  }
+  return null;
+}
+
+/** Envolve em `<em>` o conteúdo de cada elemento com itálico direto (`font-style`). */
+function wrapItalicElements(html: string): string {
+  const insertions: Array<{ pos: number; text: string }> = [];
+  let match: RegExpExecArray | null;
+  OPEN_TAG_PATTERN.lastIndex = 0;
+  while ((match = OPEN_TAG_PATTERN.exec(html))) {
+    const [fullMatch, tagName, attrs, selfClosing] = match;
+    if (selfClosing === '/') continue;
+
+    const styleMatch = STYLE_ATTR_PATTERN.exec(attrs);
+    const styleValue = styleMatch?.[1] ?? styleMatch?.[2];
+    if (!styleValue || !ITALIC_STYLE_PATTERN.test(styleValue)) continue;
+
+    const openEnd = match.index + fullMatch.length;
+    const closeStart = findMatchingCloseIndex(html, tagName, openEnd);
+    if (closeStart === null) continue;
+
+    insertions.push({ pos: openEnd, text: '<em>' });
+    insertions.push({ pos: closeStart, text: '</em>' });
+  }
+  if (insertions.length === 0) return html;
+
+  insertions.sort((a, b) => a.pos - b.pos);
+  let result = '';
+  let cursor = 0;
+  for (const { pos, text } of insertions) {
+    result += html.slice(cursor, pos) + text;
+    cursor = pos;
+  }
+  result += html.slice(cursor);
+  return result;
+}
+
+/**
  * Serializa um DocumentModel para um .docx (ArrayBuffer).
  * O corpo, o cabeçalho e o rodapé são HTML; os placeholders {{variavel}}
  * permanecem como texto literal para substituição posterior (LibreOffice/docxtemplater).
@@ -60,8 +138,8 @@ export async function modelToDocx(
   const hasFooter = !!model.footer && model.footer.trim().length > 0;
 
   const out = await HTMLtoDOCX(
-    wrapBody(model.body),
-    hasHeader ? model.header! : null,
+    wrapBody(wrapItalicElements(model.body)),
+    hasHeader ? wrapItalicElements(model.header!) : null,
     {
       header: hasHeader,
       footer: hasFooter,
@@ -69,7 +147,7 @@ export async function modelToDocx(
       pageSize: PAGE_SIZE_A4_TWIPS,
       font: options.font ?? 'Arial',
     },
-    hasFooter ? model.footer! : null
+    hasFooter ? wrapItalicElements(model.footer!) : null
   );
 
   const buffer = await toArrayBuffer(out as ArrayBuffer | Blob | Uint8Array);

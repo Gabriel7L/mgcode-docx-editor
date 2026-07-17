@@ -1,7 +1,8 @@
 /**
  * Conversões de unidade para layout do documento.
  *
- * Referência: 1 polegada = 1440 twips = 96px (CSS) = 2.54 cm = 72 pt.
+ * Referência: 1 polegada = 1440 twips = 96px (CSS) = 2.54 cm = 72 pt
+ * = 914400 EMU (unidade do DrawingML, ex. wp:extent de imagens; 1px = 9525 EMU).
  * O OOXML (Word) usa twips para margens e recuos (w:ind), então a régua
  * converte a posição em px do usuário para twips ao exportar.
  */
@@ -33,4 +34,10 @@ export function inchesToTwips(inches: number): number {
 
 export function pointsToTwips(points: number): number {
   return Math.round((points / POINTS_PER_INCH) * TWIPS_PER_INCH);
+}
+
+export const EMU_PER_INCH = 914400;
+
+export function emuToPx(emu: number): number {
+  return Math.round((emu / EMU_PER_INCH) * PX_PER_INCH);
 }
