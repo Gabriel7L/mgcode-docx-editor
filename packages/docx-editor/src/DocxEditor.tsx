@@ -92,6 +92,9 @@ function EditableRegion(props: EditableRegionProps) {
           position: 'relative',
           minHeight: 24,
           color: '#000000',
+          '& p, & div, & span, & li, & h1, & h2, & h3, & h4, & td, & th': {
+            color: '#000000 !important',
+          },
           '& p': { m: 0, mb: 1 },
           '&:empty::before': {
             content: 'attr(data-placeholder)',
