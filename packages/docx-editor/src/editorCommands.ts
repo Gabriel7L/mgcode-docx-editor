@@ -36,6 +36,76 @@ export function setFontFamily(family: string): void {
 }
 
 /**
+ * Sobe de um nó até (e incluindo) `region` procurando uma cor explicita inline.
+ * Só considera o atributo `style` inline — o atributo legado `color=` de
+ * `<font>` ou cor vinda de classes CSS não conta como "explícita" aqui (fora
+ * de escopo: o editor não gera nenhum dos dois).
+ */
+function hasExplicitColorAncestor(node: Node, region: HTMLElement): boolean {
+  let el: HTMLElement | null = node.parentElement;
+  while (el) {
+    if (el.style.color) return true;
+    if (el === region) return false;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Garante que todo texto da região tenha uma cor explícita inline (própria ou
+ * de um ancestral dentro da região), em vez de depender de herança de CSS.
+ *
+ * O app anfitrião pode injetar um tema (claro/escuro) cujo CSS global vaza
+ * para dentro do editor e faz texto novo parecer branco/invisível — mesmo
+ * assim, na exportação (que lê o HTML, não o computed style), esse texto sem
+ * cor inline sai preto por padrão, criando uma divergência entre o que o
+ * usuário vê e o que é salvo. Chamar esta função após qualquer edição (ou na
+ * importação/montagem inicial) elimina essa divergência: o HTML sempre carrega
+ * a cor que deveria ser exibida.
+ *
+ * Texto que já está dentro de uma cor explícita (ex.: aplicada via
+ * `foreColor` na toolbar, ou vinda de importação) não é alterado.
+ */
+export function ensureExplicitTextColor(
+  region: HTMLElement,
+  defaultColor = '#000000'
+): void {
+  const doc = region.ownerDocument;
+  const walker = doc.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+  const targets: Text[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const text = node as Text;
+    if (!text.data.trim()) continue;
+    if (hasExplicitColorAncestor(text, region)) continue;
+    targets.push(text);
+  }
+  targets.forEach((text) => {
+    const span = doc.createElement('span');
+    span.style.color = defaultColor;
+    text.replaceWith(span);
+    span.appendChild(text);
+  });
+}
+
+/**
+ * Mesma garantia de {@link ensureExplicitTextColor}, mas para uma string HTML
+ * solta em vez de um elemento já montado — usada para o header/footer
+ * espelhado nas páginas 2+ (`DocxEditor.tsx`), que é HTML puro injetado via
+ * `dangerouslySetInnerHTML` e nunca vira uma região `contentEditable` de
+ * verdade, então nunca passaria pela normalização feita no `setRef`/`onInput`.
+ */
+export function ensureExplicitTextColorInHtml(
+  html: string,
+  defaultColor = '#000000'
+): string {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  ensureExplicitTextColor(container, defaultColor);
+  return container.innerHTML;
+}
+
+/**
  * Insere texto (ex.: "{{patientName}}") na região.
  * Se houver uma seleção dentro da região, insere no cursor; caso contrário,
  * anexa ao fim da região.

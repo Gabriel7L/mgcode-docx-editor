@@ -114,6 +114,35 @@ polyfill se indefinido. É feito em tempo de chamada (não de import), então
 funciona independentemente da ordem de carregamento e não sobrescreve um
 `Buffer` já existente (Node/Jest).
 
+### Cor de texto explícita (evita divergência entre o editor e o `.docx` exportado)
+
+O app anfitrião pode ter um tema (claro/escuro) cujo CSS global vaza para
+dentro das regiões editáveis (ex.: `p, div { color: white }` via
+`MuiCssBaseline`), fazendo texto novo aparecer branco/invisível no editor —
+mesmo que a exportação saia preta por padrão, já que ela lê o HTML das regiões,
+não o computed style renderizado. `ensureExplicitTextColor()` em
+`editorCommands.ts` elimina essa divergência: roda na montagem/importação
+inicial e após qualquer edição (`onInput`), envolvendo em
+`<span style="color:...">` todo texto que ainda não tem uma cor explícita
+herdada de um ancestral dentro da região. Texto com cor customizada (aplicada
+via `foreColor` na toolbar, ou vinda de importação) não é tocado — o fallback
+de cor da região (`color: #000000` em `DocxEditor.tsx`) não usa `!important`
+justamente para nunca vencer uma cor customizada por especificidade. Como o
+header/footer espelhado nas páginas 2+ é HTML solto (`dangerouslySetInnerHTML`,
+nunca uma região `contentEditable` de verdade), passa pela variante
+`ensureExplicitTextColorInHtml()` antes de virar o espelho, para ter a mesma
+garantia. Efeito colateral esperado: `getModel()` agora sempre inclui um
+`<span style="color: rgb(0, 0, 0)">` ao redor de texto "simples" (sem cor
+customizada) que passou por essa normalização.
+
+Limitação conhecida (não coberta por teste automatizado, jsdom não simula
+digitação real — ver seção de Testes): a normalização roda dentro do handler de
+`input`, mutando o DOM sincronamente. Isso não foi validado manualmente contra
+undo/redo do navegador nem contra composição de IME fora de uma sessão de
+composição ativa (o handler ignora eventos com `isComposing`, mas o
+comportamento de undo/redo com a árvore DOM mutada não foi verificado em um
+browser real).
+
 ### Paginação visual (estilo Word)
 
 O editor renderiza N caixas "papel" A4 posicionadas absolutamente

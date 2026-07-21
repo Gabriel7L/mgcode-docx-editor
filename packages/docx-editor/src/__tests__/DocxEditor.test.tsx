@@ -1,10 +1,10 @@
 import { createRef } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mammoth from 'mammoth';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import DocxEditor from '../DocxEditor';
-import { createSpacerElement } from '../docx/pagination';
+import { createSpacerElement, PAGE_SPACER_ATTR } from '../docx/pagination';
 import { DocxEditorHandle } from '../types';
 
 describe('DocxEditor (componente)', () => {
@@ -101,6 +101,81 @@ describe('DocxEditor (componente)', () => {
     expect(getComputedStyle(body).color).toBe('rgb(0, 0, 0)');
   });
 
+  test('texto novo adicionado ao corpo ganha cor explicita mesmo com CSS hostil do app anfitriao, e o modelo exportavel reflete a mesma cor', () => {
+    const style = document.createElement('style');
+    style.innerHTML = 'p, div, span { color: white; }';
+    document.head.appendChild(style);
+
+    try {
+      const ref = createRef<DocxEditorHandle>();
+      render(
+        <DocxEditor
+          ref={ref}
+          document={{ body: '<p>existente</p>' }}
+          mode="editing"
+        />
+      );
+
+      const body = screen.getByLabelText('Corpo do documento');
+      // Simula o que o browser produz ao pressionar Enter e digitar uma nova
+      // linha: um novo <p> sem nenhum estilo (o navegador nao herda a cor do
+      // paragrafo anterior automaticamente para um bloco novo).
+      const newParagraph = document.createElement('p');
+      newParagraph.textContent = 'novo texto';
+      body.appendChild(newParagraph);
+      fireEvent.input(body);
+
+      const newSpan = newParagraph.querySelector('span');
+      expect(newSpan).not.toBeNull();
+      expect(getComputedStyle(newSpan as Element).color).toBe('rgb(0, 0, 0)');
+
+      // Reparseia o HTML exportavel (o que realmente vai pro .docx) num
+      // elemento desconectado do documento, pra checar a cor computada sem
+      // depender de como o CSSOM serializou o atributo style.
+      const model = ref.current!.getModel();
+      const parsed = document.createElement('div');
+      parsed.innerHTML = model.body;
+      const exportedSpan = Array.from(parsed.querySelectorAll('span')).find(
+        (s) => s.textContent === 'novo texto'
+      );
+      expect(exportedSpan).not.toBeUndefined();
+      expect(getComputedStyle(exportedSpan as Element).color).toBe(
+        'rgb(0, 0, 0)'
+      );
+    } finally {
+      document.head.removeChild(style);
+    }
+  });
+
+  test('paragrafo importado sem cor explicita ja sai do render inicial com cor explicita no modelo, mesmo com CSS hostil do app anfitriao', () => {
+    const style = document.createElement('style');
+    style.innerHTML = 'p, div, span { color: white; }';
+    document.head.appendChild(style);
+
+    try {
+      const ref = createRef<DocxEditorHandle>();
+      render(
+        <DocxEditor
+          ref={ref}
+          document={{ body: '<p>importado sem estilo</p>' }}
+          mode="editing"
+        />
+      );
+
+      const model = ref.current!.getModel();
+      const parsed = document.createElement('div');
+      parsed.innerHTML = model.body;
+      const exportedSpan = parsed.querySelector('span');
+      expect(exportedSpan).not.toBeNull();
+      expect(exportedSpan!.textContent).toBe('importado sem estilo');
+      expect(getComputedStyle(exportedSpan as Element).color).toBe(
+        'rgb(0, 0, 0)'
+      );
+    } finally {
+      document.head.removeChild(style);
+    }
+  });
+
   test('getModel() nao inclui os espacadores de paginacao no corpo', () => {
     const ref = createRef<DocxEditorHandle>();
     render(
@@ -115,9 +190,37 @@ describe('DocxEditor (componente)', () => {
     const body = screen.getByLabelText('Corpo do documento');
     body.insertBefore(createSpacerElement(120), body.lastElementChild);
 
-    // A paginação não pode deixar rastro nenhum no modelo salvo.
+    // A paginação não pode deixar rastro nenhum no modelo salvo (verificado
+    // estruturalmente, sem depender de como a cor explícita foi serializada).
     const model = ref.current!.getModel();
-    expect(model.body).toBe('<p>primeira pagina</p><p>segunda pagina</p>');
+    expect(model.body).not.toContain(PAGE_SPACER_ATTR);
+    expect(model.body.match(/<p>/g)).toHaveLength(2);
+    const parsed = document.createElement('div');
+    parsed.innerHTML = model.body;
+    expect(parsed.textContent).toBe('primeira paginasegunda pagina');
+  });
+
+  test('cor customizada aplicada via toolbar (foreColor) nao e sobrescrita para preto no editor', () => {
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>ola</p>' }}
+        mode="editing"
+      />
+    );
+
+    const body = screen.getByLabelText('Corpo do documento');
+    // Simula o resultado de document.execCommand('foreColor', ...): um span
+    // com cor inline explicita envolvendo o texto (jsdom nao implementa
+    // execCommand de verdade, ver CLAUDE.md).
+    const coloredSpan = document.createElement('span');
+    coloredSpan.style.color = 'rgb(255, 0, 0)';
+    coloredSpan.textContent = 'vermelho';
+    body.querySelector('p')!.appendChild(coloredSpan);
+    fireEvent.input(body);
+
+    expect(getComputedStyle(coloredSpan).color).toBe('rgb(255, 0, 0)');
   });
 
   test('focar o cabeçalho/rodapé mostra a etiqueta de edição; focar o corpo esconde', async () => {

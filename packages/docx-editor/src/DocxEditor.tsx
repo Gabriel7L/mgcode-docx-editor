@@ -32,6 +32,8 @@ import {
   setFontFamily as applyFontFamily,
   setFontSize as applyFontSize,
   insertTextIntoRegion,
+  ensureExplicitTextColor,
+  ensureExplicitTextColorInHtml,
 } from './editorCommands';
 import { twipsToPx } from './docx/units';
 import Toolbar from './Toolbar';
@@ -70,6 +72,7 @@ function EditableRegion(props: EditableRegionProps) {
   const setRef = (el: HTMLDivElement | null) => {
     if (el && el.dataset.initialized !== '1') {
       el.innerHTML = props.html;
+      ensureExplicitTextColor(el);
       el.dataset.initialized = '1';
     }
     props.onRegister(el);
@@ -83,7 +86,13 @@ function EditableRegion(props: EditableRegionProps) {
       suppressContentEditableWarning
       onFocus={(e) => props.onFocus(e.currentTarget)}
       onBlur={props.onBlur}
-      onInput={props.onInput}
+      onInput={(e) => {
+        // Ignora eventos disparados no meio de uma composição de IME (ex.:
+        // acentos, chinês/japonês/coreano) -- mexer no DOM nesse meio tempo
+        // corromperia a sessão de composição em andamento.
+        if (e.nativeEvent.isComposing) return;
+        props.onInput?.();
+      }}
       aria-label={props.ariaLabel}
       data-placeholder={props.placeholder}
       sx={[
@@ -91,10 +100,13 @@ function EditableRegion(props: EditableRegionProps) {
           outline: 'none',
           position: 'relative',
           minHeight: 24,
+          // Cor-padrão de fallback (não !important): a cor real de cada
+          // trecho de texto é garantida de forma explícita e inline por
+          // `ensureExplicitTextColor` (montagem/importação + a cada edição),
+          // então esta declaração nunca precisa vencer uma cor customizada
+          // (`foreColor` da toolbar) via especificidade -- se vencesse, cor
+          // customizada nunca apareceria no editor (ver README).
           color: '#000000',
-          '& p, & div, & span, & li, & h1, & h2, & h3, & h4, & td, & th': {
-            color: '#000000 !important',
-          },
           '& p': { m: 0, mb: 1 },
           '&:empty::before': {
             content: 'attr(data-placeholder)',
@@ -186,10 +198,12 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
     const [margins, setMargins] = useState<PageMarginsTwips>(DEFAULT_MARGINS);
     const [indent, setIndent] = useState<ParagraphIndentTwips>(EMPTY_INDENT);
     const [pageCount, setPageCount] = useState(1);
-    // HTML espelhado do header/footer nas páginas 2+ (somente visual).
+    // HTML espelhado do header/footer nas páginas 2+ (somente visual). Nunca
+    // vira uma região contentEditable de verdade (dangerouslySetInnerHTML),
+    // então precisa da normalização de cor explícita aplicada à parte.
     const [mirror, setMirror] = useState(() => ({
-      header: documentModel?.header ?? '',
-      footer: documentModel?.footer ?? '',
+      header: ensureExplicitTextColorInHtml(documentModel?.header ?? ''),
+      footer: ensureExplicitTextColorInHtml(documentModel?.footer ?? ''),
     }));
     // Altura medida das regiões reais de header/footer (px, sem zoom).
     const [chromeHeights, setChromeHeights] = useState({ header: 0, footer: 0 });
@@ -283,17 +297,35 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       });
     }, [recomputePagination]);
 
-    /** Sincroniza os espelhos das páginas 2+ e reflui a paginação. */
-    const handleContentChanged = useCallback(() => {
-      const header = regionEls.current.header?.innerHTML ?? '';
-      const footer = regionEls.current.footer?.innerHTML ?? '';
-      setMirror((prev) =>
-        prev.header === header && prev.footer === footer
-          ? prev
-          : { header, footer }
-      );
-      schedulePagination();
-    }, [schedulePagination]);
+    /**
+     * Sincroniza os espelhos das páginas 2+ e reflui a paginação.
+     * `changedRegion`, quando informado, restringe a normalização de cor à
+     * região que realmente mudou (evita percorrer as três a cada tecla);
+     * chamadores que não sabem qual região mudou (ex.: toolbar com foco
+     * indireto) deixam de fora e as três são normalizadas por segurança.
+     */
+    const handleContentChanged = useCallback(
+      (changedRegion?: HTMLElement | null) => {
+        if (changedRegion) {
+          ensureExplicitTextColor(changedRegion);
+        } else {
+          const els = regionEls.current;
+          if (els.header) ensureExplicitTextColor(els.header);
+          if (els.body) ensureExplicitTextColor(els.body);
+          if (els.footer) ensureExplicitTextColor(els.footer);
+        }
+
+        const header = regionEls.current.header?.innerHTML ?? '';
+        const footer = regionEls.current.footer?.innerHTML ?? '';
+        setMirror((prev) =>
+          prev.header === header && prev.footer === footer
+            ? prev
+            : { header, footer }
+        );
+        schedulePagination();
+      },
+      [schedulePagination]
+    );
 
     // Importa um .docx quando `documentBuffer` muda.
     useEffect(() => {
@@ -304,8 +336,8 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
           if (cancelled) return;
           setModel((prev) => ({ ...imported, variables: prev.variables }));
           setMirror({
-            header: imported.header ?? '',
-            footer: imported.footer ?? '',
+            header: ensureExplicitTextColorInHtml(imported.header ?? ''),
+            footer: ensureExplicitTextColorInHtml(imported.footer ?? ''),
           });
           setDocVersion((v) => v + 1);
         });
@@ -353,17 +385,17 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
     };
 
     const handleCommand = (command: string, value?: string) => {
-      focusActive();
+      const el = focusActive();
       execFormat(command, value);
-      handleContentChanged();
+      handleContentChanged(el);
     };
 
     const handleLink = () => {
       const url = window.prompt('URL do link:');
       if (!url) return;
-      focusActive();
+      const el = focusActive();
       execFormat('createLink', url);
-      handleContentChanged();
+      handleContentChanged(el);
     };
 
     const handleInsertImage = () => imageInputRef.current?.click();
@@ -373,9 +405,9 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
-        focusActive();
+        const el = focusActive();
         execFormat('insertImage', String(reader.result));
-        handleContentChanged();
+        handleContentChanged(el);
       };
       reader.readAsDataURL(file);
       e.target.value = '';
@@ -385,7 +417,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       const el = activeRegion.current ?? regionEls.current.body ?? null;
       if (el) {
         insertTextIntoRegion(el, `{{${name}}}`);
-        handleContentChanged();
+        handleContentChanged(el);
       }
     };
 
@@ -407,7 +439,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
           el,
           field === 'pageNumber' ? PAGE_NUMBER_TOKEN : TOTAL_PAGES_TOKEN
         );
-        handleContentChanged();
+        handleContentChanged(el);
       }
     };
 
@@ -507,7 +539,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
         document.removeEventListener('mouseup', onUp);
         // Fixa a altura em px: a exportação lê style width/height (px → EMU).
         img.style.height = `${img.offsetHeight}px`;
-        handleContentChanged();
+        handleContentChanged(region);
         updateFrameRef.current();
       };
       document.addEventListener('mousemove', onMove);
@@ -548,14 +580,14 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                 variables={model.variables ?? []}
                 onCommand={handleCommand}
                 onFontFamily={(f) => {
-                  focusActive();
+                  const el = focusActive();
                   applyFontFamily(f);
-                  handleContentChanged();
+                  handleContentChanged(el);
                 }}
                 onFontSize={(pt) => {
                   const el = focusActive();
                   if (el) applyFontSize(el, pt);
-                  handleContentChanged();
+                  handleContentChanged(el);
                 }}
                 onFormatBlock={(tag) => handleCommand('formatBlock', tag)}
                 onColor={(c) => handleCommand('foreColor', c)}
@@ -715,7 +747,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                   onRegister={registerRegion('header')}
                   onFocus={onRegionFocus}
                   onBlur={onRegionBlur}
-                  onInput={handleContentChanged}
+                  onInput={() => handleContentChanged(regionEls.current.header)}
                 />
               </Box>
               <Box
@@ -757,7 +789,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                   onRegister={registerRegion('footer')}
                   onFocus={onRegionFocus}
                   onBlur={onRegionBlur}
-                  onInput={handleContentChanged}
+                  onInput={() => handleContentChanged(regionEls.current.footer)}
                 />
               </Box>
             </Box>
@@ -785,7 +817,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                 onRegister={registerRegion('body')}
                 onFocus={onRegionFocus}
                 onBlur={onRegionBlur}
-                onInput={handleContentChanged}
+                onInput={() => handleContentChanged(regionEls.current.body)}
               />
             </Box>
 
