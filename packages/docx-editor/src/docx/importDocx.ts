@@ -1,6 +1,10 @@
 import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import { DocumentModel } from '../types';
+import {
+  DEFAULT_TABLE_CELL_STYLE,
+  DEFAULT_TABLE_STYLE,
+} from '../editorCommands';
 import { restorePageFieldTokens } from './pageFields';
 import { emuToPx } from './units';
 
@@ -342,6 +346,51 @@ function applyImageSizeMarkers(html: string): string {
   });
 }
 
+/**
+ * O mammoth nunca lê `w:tblBorders`/`w:tcBorders` — a propriedade não chega a
+ * entrar na árvore do documento (ver `readTableProperties`/`readTableCell` em
+ * mammoth/lib/docx/body-reader.js: só capturam styleId/gridSpan/vMerge) nem no
+ * conversor HTML (mammoth/lib/document-to-html.js `convertTable`/
+ * `convertTableCell` geram `<table>`/`<td>`/`<th>` sem nenhum atributo de
+ * estilo, sem hook de `styleMap` como existe pra parágrafo/run). Não há,
+ * portanto, borda original pra recuperar — diferente de cor/fonte/alinhamento
+ * (contornáveis via `styleMap`, ver comentário de `injectDirectRunStyleRefs`).
+ * Em vez disso, aplicamos o mesmo visual padrão que `insertTableIntoRegion`
+ * já usa ao criar tabela pela toolbar, pra toda tabela importada não ficar
+ * sem nenhuma linha visível.
+ */
+const TABLE_TAG_PATTERN = /<table\b([^>]*)>/g;
+const TABLE_CELL_TAG_PATTERN = /<(td|th)\b([^>]*)>/g;
+const STYLE_ATTR_PATTERN = /\sstyle="([^"]*)"/i;
+
+/**
+ * Adiciona `defaultStyle` aos atributos de uma tag, mesclando com um `style`
+ * já existente em vez de duplicar o atributo (HTML com dois `style` numa
+ * mesma tag mantém só o primeiro e descarta o segundo silenciosamente) —
+ * mammoth nunca emite `style` em `<table>`/`<td>`/`<th>` hoje, mas isso evita
+ * que a borda padrão se perca silenciosamente se um `styleMap` de tabela for
+ * adicionado no futuro.
+ */
+function withDefaultStyle(attrs: string, defaultStyle: string): string {
+  const existing = STYLE_ATTR_PATTERN.exec(attrs);
+  if (!existing) return `${attrs} style="${defaultStyle}"`;
+  const merged = `${existing[1].replace(/;?\s*$/, '')}; ${defaultStyle}`;
+  return attrs.replace(STYLE_ATTR_PATTERN, ` style="${merged}"`);
+}
+
+function applyDefaultTableStyles(html: string): string {
+  return html
+    .replace(
+      TABLE_TAG_PATTERN,
+      (_match, attrs) => `<table${withDefaultStyle(attrs, DEFAULT_TABLE_STYLE)}>`
+    )
+    .replace(
+      TABLE_CELL_TAG_PATTERN,
+      (_match, tag, attrs) =>
+        `<${tag}${withDefaultStyle(attrs, DEFAULT_TABLE_CELL_STYLE)}>`
+    );
+}
+
 /** Extrai os atributos (com o espaço à frente) e o conteúdo interno do elemento raiz de um XML OOXML. */
 function extractRootElement(xml: string): { attrs: string; content: string } {
   const match = xml.match(
@@ -421,7 +470,7 @@ async function partToHtml(
         styleMap: directFormattingStyleMap(styleMapLines),
       }
     );
-    return applyImageSizeMarkers(value);
+    return applyDefaultTableStyles(applyImageSizeMarkers(value));
   } catch {
     return undefined;
   }
@@ -465,7 +514,7 @@ export async function bufferToModel(
       styleMap: directFormattingStyleMap(styleMapLines),
     }
   );
-  const bodyHtml = applyImageSizeMarkers(rawBodyHtml);
+  const bodyHtml = applyDefaultTableStyles(applyImageSizeMarkers(rawBodyHtml));
 
   const headerPath = resolveDefaultPartPath(
     documentXml,

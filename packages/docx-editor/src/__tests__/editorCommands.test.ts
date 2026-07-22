@@ -1,7 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
-import { setFontSize, ensureExplicitTextStyle } from '../editorCommands';
+import {
+  setFontSize,
+  ensureExplicitTextStyle,
+  insertTableIntoRegion,
+} from '../editorCommands';
 
 describe('setFontSize', () => {
   beforeEach(() => {
@@ -162,6 +166,37 @@ describe('ensureExplicitTextStyle', () => {
     expect(region.innerHTML).toBe(first);
   });
 
+  test('preserva a posicao do cursor apos promover texto solto a <p> (nao reseta pro inicio da regiao)', () => {
+    const region = document.createElement('div');
+    document.body.appendChild(region);
+    try {
+      const text = document.createTextNode('a');
+      region.appendChild(text);
+
+      // Simula o cursor logo apos o "a" (posicao onde o browser o deixaria
+      // apos o usuario ter acabado de digitar esse caractere).
+      const selection = window.getSelection()!;
+      const range = document.createRange();
+      range.setStart(text, 1);
+      range.setEnd(text, 1);
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      ensureExplicitTextStyle(region, defaults);
+
+      // O mesmo no de texto deve continuar sendo o alvo da selecao, na
+      // mesma posicao -- nao pode ter sido resetada pro inicio da regiao
+      // (bug: cursor voltando ao inicio a cada tecla, invertendo a ordem
+      // do texto digitado).
+      expect(selection.anchorNode).toBe(text);
+      expect(selection.anchorOffset).toBe(1);
+      expect(selection.focusNode).toBe(text);
+      expect(selection.focusOffset).toBe(1);
+    } finally {
+      document.body.removeChild(region);
+    }
+  });
+
   test('texto solto envolvido so por formatacao inline (ex.: <b>), sem nenhum <p> ancestral, tambem e promovido a paragrafo (preservando a formatacao)', () => {
     const region = document.createElement('div');
     // Simula o browser aplicando negrito antes de existir qualquer paragrafo
@@ -180,5 +215,94 @@ describe('ensureExplicitTextStyle', () => {
     expect(p.style.fontSize).toBe('11pt');
     expect(p.querySelector('b')?.textContent).toBe('texto solto em negrito');
     expect(region.textContent).toBe('texto solto em negrito');
+  });
+});
+
+describe('insertTableIntoRegion', () => {
+  test('insere uma tabela rows x cols, cada celula com um <p>, seguida de um <p> vazio pra continuar digitando depois da tabela', () => {
+    const region = document.createElement('div');
+    region.innerHTML = '<p>antes</p>';
+
+    insertTableIntoRegion(region, 2, 3);
+
+    const table = region.querySelector('table');
+    expect(table).not.toBeNull();
+    const rows = table!.querySelectorAll('tr');
+    expect(rows.length).toBe(2);
+    rows.forEach((tr) => {
+      const cells = tr.querySelectorAll('td');
+      expect(cells.length).toBe(3);
+      cells.forEach((td) => {
+        expect(td.querySelectorAll('p').length).toBe(1);
+      });
+    });
+
+    // paragrafo vazio logo depois da tabela -- sem ele, ficaria impossivel
+    // clicar pra digitar depois da tabela se ela for o ultimo elemento.
+    expect(table!.nextElementSibling?.tagName).toBe('P');
+  });
+
+  test('tabela e celulas tem borda explicita inline (nao so via CSS do editor, que nao sobrevive na exportacao)', () => {
+    const region = document.createElement('div');
+
+    insertTableIntoRegion(region, 1, 2);
+
+    const table = region.querySelector('table') as HTMLElement;
+    expect(table.style.borderCollapse).toBe('collapse');
+    const cells = region.querySelectorAll('td');
+    expect(cells.length).toBe(2);
+    cells.forEach((td) => {
+      expect((td as HTMLElement).style.border).not.toBe('');
+    });
+  });
+
+  test('posiciona o cursor na primeira celula apos inserir', () => {
+    const region = document.createElement('div');
+    document.body.appendChild(region);
+    try {
+      insertTableIntoRegion(region, 2, 2);
+
+      const selection = window.getSelection()!;
+      const firstCellParagraph = region.querySelector('td p');
+      expect(selection.anchorNode).toBe(firstCellParagraph);
+    } finally {
+      document.body.removeChild(region);
+    }
+  });
+
+  test('insere a tabela logo apos o paragrafo onde esta o cursor, nao sempre no fim da regiao', () => {
+    const region = document.createElement('div');
+    document.body.appendChild(region);
+    try {
+      region.innerHTML = '<p>um</p><p>dois</p><p>tres</p>';
+      const [, p2, p3] = Array.from(region.querySelectorAll('p'));
+      const range = document.createRange();
+      range.selectNodeContents(p2);
+      range.collapse(false);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      insertTableIntoRegion(region, 1, 1);
+
+      const table = region.querySelector('table')!;
+      expect(table.previousElementSibling).toBe(p2);
+      expect(table.nextElementSibling?.tagName).toBe('P');
+      expect(table.nextElementSibling).not.toBe(p3);
+      expect(region.lastElementChild).toBe(p3);
+    } finally {
+      document.body.removeChild(region);
+    }
+  });
+
+  test('sem selecao dentro da regiao, anexa a tabela no fim', () => {
+    const region = document.createElement('div');
+    region.innerHTML = '<p>conteudo</p>';
+    window.getSelection()?.removeAllRanges();
+
+    insertTableIntoRegion(region, 1, 1);
+
+    const table = region.querySelector('table')!;
+    expect(table.previousElementSibling?.textContent).toBe('conteudo');
   });
 });

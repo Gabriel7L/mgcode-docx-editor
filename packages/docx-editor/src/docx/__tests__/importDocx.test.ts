@@ -612,4 +612,60 @@ describe('bufferToModel (import de .docx existente)', () => {
 
     spy.mockRestore();
   });
+
+  describe('linhas visíveis de tabela após reimportar', () => {
+    // O mammoth não lê w:tcBorders/w:tblBorders (formatação direta de borda de
+    // tabela/célula) em nenhuma hipótese -- não é um caso de "recuperar dado
+    // existente" como cor/fonte/alinhamento (ver comentário de
+    // `injectDirectRunStyleRefs`); o dado nunca chega a entrar na árvore do
+    // documento do mammoth. Por isso o import aplica uma borda padrão
+    // (mesmo visual que `insertTableIntoRegion` já usa ao criar tabela pela
+    // toolbar) em vez de tentar recuperar a borda original.
+
+    /** Style do primeiro elemento que casa com `selector` (regex já escapada) no HTML. */
+    const firstStyle = (html: string | undefined, tagPattern: string) =>
+      new RegExp(`<${tagPattern}\\b[^>]*\\sstyle="([^"]*)"`, 'i').exec(
+        html ?? ''
+      )?.[1] ?? '';
+
+    test('tabela do corpo ganha bordas visíveis nas células e na tabela', async () => {
+      const original: DocumentModel = {
+        body:
+          '<table><tr><td>a1</td><td>b1</td></tr><tr><td>a2</td><td>b2</td></tr></table>',
+      };
+      const buf = await modelToDocx(original);
+
+      const model = await bufferToModel(buf);
+
+      expect(firstStyle(model.body, 'table')).toMatch(/border-collapse:\s*collapse/i);
+      expect(firstStyle(model.body, 'td')).toMatch(/border:\s*1px\s*solid\s*#000000/i);
+    });
+
+    test('tabela do cabeçalho ganha bordas visíveis (mesmo caminho de partToHtml usado por header/footer)', async () => {
+      const original: DocumentModel = {
+        header: '<table><tr><td>H1</td><td>H2</td></tr></table>',
+        body: '<p>Corpo</p>',
+      };
+      const buf = await modelToDocx(original);
+
+      const model = await bufferToModel(buf);
+
+      expect(firstStyle(model.header, 'table')).toMatch(/border-collapse:\s*collapse/i);
+      expect(firstStyle(model.header, 'td')).toMatch(/border:\s*1px\s*solid\s*#000000/i);
+    });
+
+    test('célula mesclada (colspan) mantém o colspan e ainda ganha borda visível', async () => {
+      const original: DocumentModel = {
+        body:
+          '<table><tr><td colspan="2">mesclada</td></tr><tr><td>a2</td><td>b2</td></tr></table>',
+      };
+      const buf = await modelToDocx(original);
+
+      const model = await bufferToModel(buf);
+
+      const mergedCell = /<td([^>]*colspan="2"[^>]*)>/i.exec(model.body ?? '');
+      expect(mergedCell).not.toBeNull();
+      expect(mergedCell?.[1]).toMatch(/style="[^"]*border:\s*1px\s*solid\s*#000000/i);
+    });
+  });
 });

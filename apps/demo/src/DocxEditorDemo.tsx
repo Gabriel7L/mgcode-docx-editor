@@ -13,24 +13,11 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 }
 
 const initialModel: DocumentModel = {
-  header:
-    '<p style="text-align:center"><strong>HOSPITAL FELÍCIO ROCHO</strong></p>',
-  body:
-    '<p><strong>Paciente:</strong> {{patientName}}</p>' +
-    '<p><strong>Data de nascimento:</strong> {{patientBirthDate}} - {{patientAge}} anos</p>' +
-    '<p><strong>Sexo:</strong> {{patientSex}}</p>' +
-    '<p><strong>Data de liberação:</strong> {{examReleaseDate}}</p>',
-  footer:
-    '<p style="text-align:center;font-size:9pt">Rua Uberaba, 370 - Belo Horizonte/MG</p>',
-  variables: [
-    'patientName',
-    'patientBirthDate',
-    'patientAge',
-    'patientSex',
-    'examReleaseDate',
-  ],
+  header: '',
+  body: '',
+  footer: '',
+  variables: [],
 };
-
 function DocxEditorDemo() {
   const editorRef = useRef<DocxEditorHandle>(null);
   const importInputRef = useRef<HTMLInputElement>(null);

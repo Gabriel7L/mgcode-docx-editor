@@ -5,6 +5,7 @@ import {
   IconButton,
   Menu,
   MenuItem,
+  Popover,
   Select,
   Tooltip,
   Button,
@@ -31,6 +32,7 @@ import FormatIndentDecreaseIcon from '@mui/icons-material/FormatIndentDecrease';
 import FormatIndentIncreaseIcon from '@mui/icons-material/FormatIndentIncrease';
 import FormatClearIcon from '@mui/icons-material/FormatClear';
 import ImageIcon from '@mui/icons-material/Image';
+import TableChartIcon from '@mui/icons-material/TableChart';
 import DataObjectIcon from '@mui/icons-material/DataObject';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -51,6 +53,11 @@ const BLOCK_FORMATS: Array<{ label: string; tag: string }> = [
   { label: 'Título 3', tag: 'H3' },
 ];
 
+/** Tamanho máximo do grid de seleção de tabela (igual ao padrão do Word). */
+const TABLE_GRID_ROWS = 8;
+const TABLE_GRID_COLS = 10;
+const TABLE_GRID_CELL_PX = 20;
+
 export interface ToolbarProps {
   onCommand: (command: string, value?: string) => void;
   onFontFamily: (family: string) => void;
@@ -60,6 +67,7 @@ export interface ToolbarProps {
   onHighlight: (color: string) => void;
   onLink: () => void;
   onInsertImage: () => void;
+  onInsertTable: (rows: number, cols: number) => void;
   onInsertVariable: (name: string) => void;
   onInsertPageField: (field: 'pageNumber' | 'totalPages') => void;
   variables: string[];
@@ -73,6 +81,14 @@ function Toolbar(props: ToolbarProps) {
   const [varAnchor, setVarAnchor] = useState<null | HTMLElement>(null);
   const colorInputRef = useRef<HTMLInputElement>(null);
   const highlightInputRef = useRef<HTMLInputElement>(null);
+
+  const [tableAnchor, setTableAnchor] = useState<null | HTMLElement>(null);
+  const [tableHover, setTableHover] = useState({ row: 0, col: 0 });
+
+  const closeTablePicker = () => {
+    setTableAnchor(null);
+    setTableHover({ row: 0, col: 0 });
+  };
 
   const changeFontSize = (next: number) => {
     const clamped = Math.min(96, Math.max(1, next));
@@ -309,6 +325,66 @@ function Toolbar(props: ToolbarProps) {
           <ImageIcon fontSize="small" />
         </IconButton>
       </Tooltip>
+      <Tooltip title="Inserir tabela">
+        <IconButton
+          size="small"
+          aria-label="Inserir tabela"
+          onClick={(e) => setTableAnchor(e.currentTarget)}
+        >
+          <TableChartIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Popover
+        open={Boolean(tableAnchor)}
+        anchorEl={tableAnchor}
+        onClose={closeTablePicker}
+      >
+        <Box sx={{ p: 1 }} onMouseLeave={() => setTableHover({ row: 0, col: 0 })}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${TABLE_GRID_COLS}, ${TABLE_GRID_CELL_PX}px)`,
+              gap: '2px',
+            }}
+          >
+            {Array.from({ length: TABLE_GRID_ROWS }).map((_, row) =>
+              Array.from({ length: TABLE_GRID_COLS }).map((_, col) => (
+                <Box
+                  key={`${row}-${col}`}
+                  component="button"
+                  type="button"
+                  aria-label={`Tabela ${row + 1} x ${col + 1}`}
+                  onMouseEnter={() => setTableHover({ row, col })}
+                  onClick={() => {
+                    // Usa o row/col da PROPRIA celula clicada, nao o estado
+                    // de hover -- um clique programatico (ou rapido demais
+                    // pro React processar o mouseenter antes) pode disparar
+                    // sem um evento de hover previo, deixando `tableHover`
+                    // parado no valor default (0, 0).
+                    props.onInsertTable(row + 1, col + 1);
+                    closeTablePicker();
+                  }}
+                  sx={{
+                    width: TABLE_GRID_CELL_PX,
+                    height: TABLE_GRID_CELL_PX,
+                    p: 0,
+                    border: 1,
+                    borderColor: 'divider',
+                    cursor: 'pointer',
+                    bgcolor:
+                      row <= tableHover.row && col <= tableHover.col
+                        ? 'primary.light'
+                        : 'transparent',
+                  }}
+                />
+              ))
+            )}
+          </Box>
+          <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
+            {tableHover.row + 1} x {tableHover.col + 1}
+          </Typography>
+        </Box>
+      </Popover>
       <Tooltip title="Limpar formatação">
         <IconButton
           size="small"

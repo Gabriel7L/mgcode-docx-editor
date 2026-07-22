@@ -55,6 +55,34 @@ describe('DocxEditor (componente)', () => {
     );
   });
 
+  test('inserir tabela pela toolbar adiciona uma tabela 2x3 ao corpo', async () => {
+    const user = userEvent.setup();
+    const ref = createRef<DocxEditorHandle>();
+    render(
+      <DocxEditor
+        ref={ref}
+        document={{ body: '<p>conteudo</p>' }}
+        mode="editing"
+        showToolbar
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Inserir tabela' }));
+    await user.click(screen.getByRole('button', { name: 'Tabela 2 x 3' }));
+
+    await waitFor(() => {
+      const model = ref.current!.getModel();
+      const parsed = document.createElement('div');
+      parsed.innerHTML = model.body;
+      const table = parsed.querySelector('table');
+      expect(table).not.toBeNull();
+      expect(table!.querySelectorAll('tr').length).toBe(2);
+      table!.querySelectorAll('tr').forEach((tr) => {
+        expect(tr.querySelectorAll('td').length).toBe(3);
+      });
+    });
+  });
+
   test('insertVariable() no ref adiciona o placeholder {{...}} ao corpo sem usar a toolbar', async () => {
     const ref = createRef<DocxEditorHandle>();
     render(

@@ -98,8 +98,13 @@ interface DocumentModel {
   (`wp:extent`) também é descartado pelo mammoth — recuperado anexando um
   marcador com o tamanho em px ao `descr` do `wp:docPr` (único dado por imagem
   que o mammoth carrega até o HTML, como `alt`) e convertendo-o em
-  `style="width/height"` na `<img>` depois da conversão. Ver
-  `docx/importDocx.ts`.
+  `style="width/height"` na `<img>` depois da conversão. Bordas de tabela
+  (`w:tblBorders`/`w:tcBorders`) não chegam a entrar na árvore do documento do
+  mammoth (nenhum dado pra recuperar, diferente dos casos acima) — toda
+  `<table>`/`<td>`/`<th>` importada recebe o mesmo visual padrão que
+  `insertTableIntoRegion` usa ao criar tabela pela toolbar
+  (`applyDefaultTableStyles`), pra nunca importar uma tabela sem nenhuma linha
+  visível. Ver `docx/importDocx.ts`.
 - **Régua**: arrasta margens de página (→ margens da seção do `.docx`) e recuos de
   parágrafo. Conversões px↔twips em `docx/units.ts`.
 
@@ -152,13 +157,23 @@ O número do tamanho de fonte exibido entre os botões `-`/`+` na toolbar
 pelo mesmo motivo: um tema escuro injetado pelo app anfitrião tornaria esse
 número branco/invisível sobre o fundo claro da toolbar.
 
+A normalização roda dentro do handler de `input`, mutando o DOM sincronamente
+(`replaceWith`/`appendChild` do nó de texto que está sendo editado). Mover um
+nó de texto que ainda está com o cursor nele reseta a `Selection` do browser
+para o início da região — sem correção, isso fazia o cursor "pular" para o
+início a cada caractere digitado que disparasse a normalização (visível ao
+digitar no início de um documento em branco: as letras saíam fora de ordem).
+`ensureExplicitTextStyle()` guarda a posição do cursor (nó + offset) antes de
+mover o texto e a restaura no mesmo nó logo depois, via
+`Selection.setBaseAndExtent()`. Validado tanto em jsdom (teste dedicado) quanto
+em browser real via Playwright.
+
 Limitação conhecida (não coberta por teste automatizado, jsdom não simula
-digitação real — ver seção de Testes): a normalização roda dentro do handler de
-`input`, mutando o DOM sincronamente. Isso não foi validado manualmente contra
-undo/redo do navegador nem contra composição de IME fora de uma sessão de
-composição ativa (o handler ignora eventos com `isComposing`, mas o
-comportamento de undo/redo com a árvore DOM mutada não foi verificado em um
-browser real).
+digitação real — ver seção de Testes): essa restauração de cursor não foi
+validada manualmente contra undo/redo do navegador nem contra composição de
+IME fora de uma sessão de composição ativa (o handler ignora eventos com
+`isComposing`, mas o comportamento de undo/redo com a árvore DOM mutada não
+foi verificado em um browser real).
 
 ### Paginação visual (estilo Word)
 
@@ -323,6 +338,10 @@ Implementado em `DocxEditor.tsx` (estado `selectedImg` + `frame`), sem tocar no
   recuperado na importação. Fora de escopo (melhor esforço): imagens VML
   legadas (`w:pict`) e drawings sem `wp:docPr` ou sem `wp:extent` importam no
   tamanho natural do arquivo de mídia.
+- Bordas/estilo visual de tabela (cor, espessura, tabelas sem borda de
+  propósito) **não** são recuperados na importação — o mammoth não lê essa
+  formatação de forma alguma. Toda tabela importada ganha a borda padrão do
+  editor (linha simples preta, 1px) em vez da borda original.
 - `document.execCommand` é depreciado (porém suportado em todos os browsers atuais);
   é a escolha deliberada para um editor "do zero" sem framework de edição.
 - Colar conteúdo do Word ainda não é sanitizado (escopo futuro).

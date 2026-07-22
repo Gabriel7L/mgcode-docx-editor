@@ -32,6 +32,7 @@ import {
   setFontFamily as applyFontFamily,
   setFontSize as applyFontSize,
   insertTextIntoRegion,
+  insertTableIntoRegion,
   ensureExplicitTextStyle,
   ensureExplicitTextStyleInHtml,
   ExplicitTextStyleDefaults,
@@ -109,7 +110,7 @@ function EditableRegion(props: EditableRegionProps) {
           // (`foreColor` da toolbar) via especificidade -- se vencesse, cor
           // customizada nunca apareceria no editor (ver README).
           color: '#000000',
-          '& p': { m: 0, mb: 1 },
+          '& p': { m: 0 },
           '&:empty::before': {
             content: 'attr(data-placeholder)',
             color: 'text.disabled',
@@ -147,7 +148,7 @@ function currentBlock(region: HTMLElement | null): HTMLElement | null {
 /** Estilo compartilhado do conteúdo dos espelhos de cabeçalho/rodapé. */
 const mirrorSx: SxProps<Theme> = {
   pointerEvents: 'none',
-  '& p': { m: 0, mb: 1 },
+  '& p': { m: 0 },
 };
 
 /** Nos espelhos (páginas 2+), os tokens de campo viram números reais (preview). */
@@ -447,6 +448,14 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
       }
     };
 
+    const handleInsertTable = (rows: number, cols: number) => {
+      const el = focusActive();
+      if (el) {
+        insertTableIntoRegion(el, rows, cols);
+        handleContentChanged(el);
+      }
+    };
+
     useImperativeHandle(
       ref,
       () => ({
@@ -621,6 +630,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                 onHighlight={(c) => handleCommand('hiliteColor', c)}
                 onLink={handleLink}
                 onInsertImage={handleInsertImage}
+                onInsertTable={handleInsertTable}
                 onInsertVariable={handleInsertVariable}
                 onInsertPageField={handleInsertPageField}
               />
