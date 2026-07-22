@@ -1,0 +1,222 @@
+{
+  "apps/demo/package.json": {
+    "mtime": 1784571493.9318964,
+    "ast_hash": "c657aa7b1f3b807e5792aab0402ebf66",
+    "semantic_hash": "c657aa7b1f3b807e5792aab0402ebf66"
+  },
+  "apps/demo/public/manifest.json": {
+    "mtime": 1783431087.5294387,
+    "ast_hash": "d9d975cebe2ec20b6c652e1e4c12ccf0",
+    "semantic_hash": "d9d975cebe2ec20b6c652e1e4c12ccf0"
+  },
+  "apps/demo/src/App.tsx": {
+    "mtime": 1783432374.7569997,
+    "ast_hash": "05eed69a2841a1d0ddc0f9e2636f81ea",
+    "semantic_hash": "05eed69a2841a1d0ddc0f9e2636f81ea"
+  },
+  "apps/demo/src/DocxEditorDemo.tsx": {
+    "mtime": 1783509835.332096,
+    "ast_hash": "ae3b26532f4943aa184a4d3d7ac8a8c7",
+    "semantic_hash": "ae3b26532f4943aa184a4d3d7ac8a8c7"
+  },
+  "apps/demo/src/index.tsx": {
+    "mtime": 1783432351.4756799,
+    "ast_hash": "cbd01eedd718cf6aab8c0d90be193c68",
+    "semantic_hash": "cbd01eedd718cf6aab8c0d90be193c68"
+  },
+  "apps/demo/src/react-app-env.d.ts": {
+    "mtime": 1783432349.0553608,
+    "ast_hash": "3b12a2a445e35988cd2eb9f73d12c500",
+    "semantic_hash": "3b12a2a445e35988cd2eb9f73d12c500"
+  },
+  "apps/demo/src/reportWebVitals.ts": {
+    "mtime": 1783432356.2284443,
+    "ast_hash": "f62c07c24a14ca699e74938f358baf22",
+    "semantic_hash": "f62c07c24a14ca699e74938f358baf22"
+  },
+  "apps/demo/src/setupTests.ts": {
+    "mtime": 1783433069.4924533,
+    "ast_hash": "d48d7abd978d86875d3d6931f82c1258",
+    "semantic_hash": "d48d7abd978d86875d3d6931f82c1258"
+  },
+  "apps/demo/tsconfig.json": {
+    "mtime": 1783432345.3220828,
+    "ast_hash": "5f8397853687b84b7d5577cd1177296e",
+    "semantic_hash": "5f8397853687b84b7d5577cd1177296e"
+  },
+  "package.json": {
+    "mtime": 1783515985.9190347,
+    "ast_hash": "aaf0574e332f11dac1c537dfd65c651f",
+    "semantic_hash": "aaf0574e332f11dac1c537dfd65c651f"
+  },
+  "packages/docx-editor/package.json": {
+    "mtime": 1784549766.091225,
+    "ast_hash": "39642a5c5dfee50717ee885f663657ed",
+    "semantic_hash": "39642a5c5dfee50717ee885f663657ed"
+  },
+  "packages/docx-editor/src/DocxEditor.tsx": {
+    "mtime": 1784549464.2396517,
+    "ast_hash": "64e5ebf7c7df4f588b6efebe77700fb9",
+    "semantic_hash": "64e5ebf7c7df4f588b6efebe77700fb9"
+  },
+  "packages/docx-editor/src/Ruler.tsx": {
+    "mtime": 1783432923.1541636,
+    "ast_hash": "d4c99d56293d92eaa17ede6b89954842",
+    "semantic_hash": "d4c99d56293d92eaa17ede6b89954842"
+  },
+  "packages/docx-editor/src/Toolbar.tsx": {
+    "mtime": 1783449720.061094,
+    "ast_hash": "aa35432adee7e06c6def786703ee8a35",
+    "semantic_hash": "aa35432adee7e06c6def786703ee8a35"
+  },
+  "packages/docx-editor/src/ZoomControl.tsx": {
+    "mtime": 1783432891.721836,
+    "ast_hash": "5abbc9878de6dd6759239415a68313c8",
+    "semantic_hash": "5abbc9878de6dd6759239415a68313c8"
+  },
+  "packages/docx-editor/src/__tests__/DocxEditor.test.tsx": {
+    "mtime": 1784549645.6161077,
+    "ast_hash": "b1a316466416ef5483288332f0f23a94",
+    "semantic_hash": "b1a316466416ef5483288332f0f23a94"
+  },
+  "packages/docx-editor/src/__tests__/DocxEditorThemeLeak.test.tsx": {
+    "mtime": 1784549653.8002498,
+    "ast_hash": "e2f09cba079c625a410325e22c5074d9",
+    "semantic_hash": "e2f09cba079c625a410325e22c5074d9"
+  },
+  "packages/docx-editor/src/docx/__tests__/generate.test.ts": {
+    "mtime": 1783457308.7497113,
+    "ast_hash": "520cd52f5ca40b781a27c87b63badfb5",
+    "semantic_hash": "520cd52f5ca40b781a27c87b63badfb5"
+  },
+  "packages/docx-editor/src/docx/__tests__/importDocx.test.ts": {
+    "mtime": 1784291521.7513905,
+    "ast_hash": "49b66e13d1eaaf0683f24a2f02493e7d",
+    "semantic_hash": "49b66e13d1eaaf0683f24a2f02493e7d"
+  },
+  "packages/docx-editor/src/docx/__tests__/pageFields.test.ts": {
+    "mtime": 1783450957.212775,
+    "ast_hash": "21bc164b8b56da2d9980148254c6223f",
+    "semantic_hash": "21bc164b8b56da2d9980148254c6223f"
+  },
+  "packages/docx-editor/src/docx/__tests__/pagination.test.ts": {
+    "mtime": 1783434814.145351,
+    "ast_hash": "e01e84066f21b8eb75057e0c464b88e8",
+    "semantic_hash": "e01e84066f21b8eb75057e0c464b88e8"
+  },
+  "packages/docx-editor/src/docx/__tests__/repro-exam-tokens.test.ts": {
+    "mtime": 1784574432.0966299,
+    "ast_hash": "5b73a5bed34d979b4924c6164e80ef12",
+    "semantic_hash": "5b73a5bed34d979b4924c6164e80ef12"
+  },
+  "packages/docx-editor/src/docx/__tests__/units.test.ts": {
+    "mtime": 1783432519.4238238,
+    "ast_hash": "e0f469805132f6ec974de1877cb83ff5",
+    "semantic_hash": "e0f469805132f6ec974de1877cb83ff5"
+  },
+  "packages/docx-editor/src/docx/generate.ts": {
+    "mtime": 1784291463.4527647,
+    "ast_hash": "dfcaa45c4c08bfdf0cdd89200f86d070",
+    "semantic_hash": "dfcaa45c4c08bfdf0cdd89200f86d070"
+  },
+  "packages/docx-editor/src/docx/importDocx.ts": {
+    "mtime": 1784289276.5093348,
+    "ast_hash": "a0d630eb9d459a5005bf00e105c2f75e",
+    "semantic_hash": "a0d630eb9d459a5005bf00e105c2f75e"
+  },
+  "packages/docx-editor/src/docx/pageFields.ts": {
+    "mtime": 1783510285.3724394,
+    "ast_hash": "fe80569f1814af4b67e51b1a651c890f",
+    "semantic_hash": "fe80569f1814af4b67e51b1a651c890f"
+  },
+  "packages/docx-editor/src/docx/pagination.ts": {
+    "mtime": 1783435283.656143,
+    "ast_hash": "3bf73cfb49c85006414b86219a378f16",
+    "semantic_hash": "3bf73cfb49c85006414b86219a378f16"
+  },
+  "packages/docx-editor/src/docx/units.ts": {
+    "mtime": 1784289223.913839,
+    "ast_hash": "6e488ecf5e3d10000972f0df9c0e89a4",
+    "semantic_hash": "6e488ecf5e3d10000972f0df9c0e89a4"
+  },
+  "packages/docx-editor/src/editorCommands.ts": {
+    "mtime": 1783432796.5304773,
+    "ast_hash": "8e442cfc28bd9e0e226903be601e406d",
+    "semantic_hash": "8e442cfc28bd9e0e226903be601e406d"
+  },
+  "packages/docx-editor/src/index.ts": {
+    "mtime": 1783457247.8843732,
+    "ast_hash": "813baffc62e12455f2f9329d35124f37",
+    "semantic_hash": "813baffc62e12455f2f9329d35124f37"
+  },
+  "packages/docx-editor/src/types.ts": {
+    "mtime": 1783462089.3846445,
+    "ast_hash": "bdb28e2cbb87708fb1fb8b901146324a",
+    "semantic_hash": "bdb28e2cbb87708fb1fb8b901146324a"
+  },
+  "packages/docx-editor/tsconfig.json": {
+    "mtime": 1783457418.8416755,
+    "ast_hash": "a9e64e653ddc6dcc0ab3b52d45dcb101",
+    "semantic_hash": "a9e64e653ddc6dcc0ab3b52d45dcb101"
+  },
+  "packages/docx-editor/tsup.config.ts": {
+    "mtime": 1783458128.8326342,
+    "ast_hash": "aaf56f973fba88aeafddfcd9970af6ca",
+    "semantic_hash": "aaf56f973fba88aeafddfcd9970af6ca"
+  },
+  "packages/docx-editor/vitest.config.ts": {
+    "mtime": 1783457282.72078,
+    "ast_hash": "2cc597aebf6fbfebb47314c0b51e0ecb",
+    "semantic_hash": "2cc597aebf6fbfebb47314c0b51e0ecb"
+  },
+  "packages/docx-editor/vitest.setup.ts": {
+    "mtime": 1783457294.5547907,
+    "ast_hash": "3e4d85fb6af62133960c85d69abd5dfd",
+    "semantic_hash": "3e4d85fb6af62133960c85d69abd5dfd"
+  },
+  ".serena/project.yml": {
+    "mtime": 1783431144.7157087,
+    "ast_hash": "6696041ac7813fe1c6958533d96b583a",
+    "semantic_hash": "6696041ac7813fe1c6958533d96b583a"
+  },
+  "CLAUDE.md": {
+    "mtime": 1783510060.0993726,
+    "ast_hash": "c0f58786df063089c08796ccbfff802d",
+    "semantic_hash": "c0f58786df063089c08796ccbfff802d"
+  },
+  "README.md": {
+    "mtime": 1783457835.740086,
+    "ast_hash": "941371a3fe2ce3f2fbf112ee90640a45",
+    "semantic_hash": "941371a3fe2ce3f2fbf112ee90640a45"
+  },
+  "apps/demo/public/index.html": {
+    "mtime": 1783431086.8894007,
+    "ast_hash": "ef8a02db437c74f2ecb0d88becc4b9d4",
+    "semantic_hash": "ef8a02db437c74f2ecb0d88becc4b9d4"
+  },
+  "apps/demo/public/robots.txt": {
+    "mtime": 1783431087.908587,
+    "ast_hash": "fa1ded1ed7c11438a9b0385b1e112850",
+    "semantic_hash": "fa1ded1ed7c11438a9b0385b1e112850"
+  },
+  "packages/docx-editor/README.md": {
+    "mtime": 1784291028.6371853,
+    "ast_hash": "3574b1c6b99976c2986420f2b57e8419",
+    "semantic_hash": "3574b1c6b99976c2986420f2b57e8419"
+  },
+  "apps/demo/public/logo192.png": {
+    "mtime": 1783431087.793394,
+    "ast_hash": "33dbdd0177549353eeeb785d02c294af",
+    "semantic_hash": "33dbdd0177549353eeeb785d02c294af"
+  },
+  "apps/demo/public/logo512.png": {
+    "mtime": 1783431087.8390431,
+    "ast_hash": "917515db74ea8d1aee6a246cfbcc0b45",
+    "semantic_hash": "917515db74ea8d1aee6a246cfbcc0b45"
+  },
+  "apps/demo/src/logo.svg": {
+    "mtime": 1783431087.8774316,
+    "ast_hash": "06e733283fa43d1dd57738cfc409adbd",
+    "semantic_hash": "06e733283fa43d1dd57738cfc409adbd"
+  }
+}
