@@ -126,7 +126,14 @@ inicial e após qualquer edição (`onInput`), envolvendo em um único
 `<span style="color:...; font-size:...">` todo texto que ainda não tem cor e/ou
 tamanho de fonte explícitos herdados de um ancestral dentro da região (só a
 propriedade que falta é adicionada — se só uma já é explícita, a outra é
-completada num novo span aninhado em vez de duplicar a que já existe). Texto
+completada num novo span aninhado em vez de duplicar a que já existe). Exceção:
+texto (ou formatação puramente inline, como `<b>`/`<i>`, aplicada antes de
+existir parágrafo) sem nenhum bloco/parágrafo ancestral dentro da região —
+caso do primeiro caractere digitado (ou formatado) num documento em branco,
+antes de o browser criar o primeiro `<p>` — é promovido a
+`<p style="color:...; font-size:...">` em vez de receber um `<span>`, pois um
+`<span>` (ou texto cru) direto na região, fora de qualquer parágrafo, não é o
+que o exportador de `.docx` espera. Texto
 com formatação customizada (cor via `foreColor`, tamanho via os botões `-`/`+`
 da toolbar, ou vinda de importação) não é tocado — o fallback de cor da região
 (`color: #000000` em `DocxEditor.tsx`) não usa `!important` justamente para

@@ -152,6 +152,36 @@ describe('DocxEditor (componente)', () => {
     }
   });
 
+  test('primeiro texto digitado num documento em branco (sem nenhum <p> ainda) vira um <p> com cor e tamanho de fonte explicitos, nao um span solto', () => {
+    const ref = createRef<DocxEditorHandle>();
+    render(<DocxEditor ref={ref} document={{ body: '' }} mode="editing" />);
+
+    const body = screen.getByLabelText('Corpo do documento');
+    // Simula o que o browser real produz ao digitar o primeiro caractere num
+    // contentEditable vazio: um no de texto solto, filho direto da regiao,
+    // sem nenhum <p> envolvendo (diferente do caso de "Enter" que ja cria um
+    // <p> novo, coberto pelo teste anterior).
+    body.appendChild(document.createTextNode('novo texto'));
+    fireEvent.input(body);
+
+    expect(body.querySelectorAll('span').length).toBe(0);
+    const paragraphs = body.querySelectorAll('p');
+    expect(paragraphs.length).toBe(1);
+    const p = paragraphs[0] as HTMLElement;
+    expect(getComputedStyle(p).color).toBe('rgb(0, 0, 0)');
+    expect(p.style.fontSize).toBe('11pt');
+
+    const model = ref.current!.getModel();
+    const parsed = document.createElement('div');
+    parsed.innerHTML = model.body;
+    expect(parsed.querySelectorAll('span').length).toBe(0);
+    const exportedP = Array.from(parsed.querySelectorAll('p')).find(
+      (el) => el.textContent === 'novo texto'
+    );
+    expect(exportedP).not.toBeUndefined();
+    expect((exportedP as HTMLElement).style.fontSize).toBe('11pt');
+  });
+
   test('paragrafo importado sem cor explicita ja sai do render inicial com cor explicita no modelo, mesmo com CSS hostil do app anfitriao', () => {
     const style = document.createElement('style');
     style.innerHTML = 'p, div, span { color: white; }';

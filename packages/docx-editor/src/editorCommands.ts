@@ -18,14 +18,22 @@ export function execFormat(command: string, value?: string): void {
  * execCommand('fontSize') só aceita os tamanhos legados 1..7, então usamos o
  * valor 7 como marcador e trocamos os <font size="7"> gerados por spans com
  * font-size real em pt.
+ *
+ * A troca precisa substituir a TAG inteira (não só o atributo `size`): a
+ * @turbodocx/html-to-docx (usada na exportação, ver `docx/generate.ts`) não
+ * reconhece o elemento `<font>` e descarta silenciosamente seu conteúdo (texto
+ * e formatação) ao gerar o .docx — só um `<font style="font-size:...">` sem
+ * o `size` já é o suficiente pra perder o texto na exportação.
  */
 export function setFontSize(region: HTMLElement, pt: number): void {
   document.execCommand('styleWithCSS', false, 'false');
   document.execCommand('fontSize', false, '7');
   const marked = region.querySelectorAll('font[size="7"]');
   marked.forEach((el) => {
-    el.removeAttribute('size');
-    (el as HTMLElement).style.fontSize = `${pt}pt`;
+    const span = document.createElement('span');
+    span.style.fontSize = `${pt}pt`;
+    while (el.firstChild) span.appendChild(el.firstChild);
+    el.replaceWith(span);
   });
 }
 
@@ -66,6 +74,27 @@ function explicitStylesOnAncestors(
   return { color, fontSize };
 }
 
+/** Tags que já delimitam um bloco/parágrafo próprio dentro da região. */
+const BLOCK_TAGS = new Set([
+  'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+  'LI', 'UL', 'OL', 'TABLE', 'TR', 'TD', 'TH',
+]);
+
+/**
+ * Sobe de `node` até o ancestral mais externo que ainda é filho direto de
+ * `region` (ou o próprio `node`, se ele já for filho direto). Usado para
+ * decidir se um nó está "solto" na região (sem nenhum bloco/parágrafo
+ * envolvendo) mesmo quando envolvido por formatação puramente inline (ex.:
+ * `<b>`, `<i>`) aplicada antes de existir qualquer parágrafo.
+ */
+function outermostAncestorInRegion(node: ChildNode, region: HTMLElement): ChildNode {
+  let current = node;
+  while (current.parentNode && current.parentNode !== region) {
+    current = current.parentNode as unknown as ChildNode;
+  }
+  return current;
+}
+
 /**
  * Garante que todo texto da região tenha cor e tamanho de fonte explícitos
  * inline (próprios ou de um ancestral dentro da região), em vez de depender de
@@ -84,6 +113,14 @@ function explicitStylesOnAncestors(
  * tem uma delas explícita (ex.: cor aplicada via `foreColor` na toolbar, ou
  * vinda de importação) preserva essa propriedade; só a que falta é envolvida
  * num novo `<span>`. Quando faltam as duas, um único `<span>` recebe ambas.
+ *
+ * Exceção: texto (ou formatação puramente inline como `<b>`/`<i>`) sem
+ * nenhum bloco/parágrafo ancestral dentro da região — caso do primeiro
+ * caractere digitado (ou formatado) num documento em branco, antes de o
+ * browser criar o primeiro `<p>` — é promovido a `<p>` (com o estilo no
+ * próprio `<p>`) em vez de receber um `<span>`, já que um `<span>` (ou texto
+ * cru) direto na região, fora de qualquer parágrafo, não é o que o
+ * exportador de `.docx` espera.
  */
 export function ensureExplicitTextStyle(
   region: HTMLElement,
@@ -101,6 +138,28 @@ export function ensureExplicitTextStyle(
   targets.forEach((text) => {
     const found = explicitStylesOnAncestors(text, region);
     if (found.color && found.fontSize) return;
+
+    const root = outermostAncestorInRegion(text, region);
+    const hasBlockWrapper =
+      root !== text && BLOCK_TAGS.has((root as Element).tagName);
+
+    if (!hasBlockWrapper) {
+      // `root` (o proprio no de texto, ou um elemento so de formatacao
+      // inline como <b>/<i>) esta direto na regiao, sem nenhum bloco/
+      // paragrafo ancestral -- acontece ao digitar (ou aplicar formatacao
+      // antes de digitar) num documento em branco, antes de o browser criar
+      // o primeiro <p>. Promove `root` a <p> (com o estilo explicito no
+      // proprio <p>, preservando a formatacao inline existente dentro dele)
+      // em vez de deixa-lo -- ou um <span> ao redor dele -- fora de qualquer
+      // paragrafo, o que o exportador de .docx (`docx/generate.ts`) nao espera.
+      const p = doc.createElement('p');
+      if (!found.color) p.style.color = defaults.color;
+      if (!found.fontSize) p.style.fontSize = defaults.fontSize;
+      root.replaceWith(p);
+      p.appendChild(root);
+      return;
+    }
+
     const span = doc.createElement('span');
     if (!found.color) span.style.color = defaults.color;
     if (!found.fontSize) span.style.fontSize = defaults.fontSize;
