@@ -125,9 +125,13 @@ describe('DocxEditor (componente)', () => {
       body.appendChild(newParagraph);
       fireEvent.input(body);
 
+      // Um unico span, carregando cor E tamanho de fonte explicitos (nao dois
+      // spans aninhados, um por propriedade).
+      expect(newParagraph.querySelectorAll('span').length).toBe(1);
       const newSpan = newParagraph.querySelector('span');
       expect(newSpan).not.toBeNull();
       expect(getComputedStyle(newSpan as Element).color).toBe('rgb(0, 0, 0)');
+      expect((newSpan as HTMLElement).style.fontSize).toBe('11pt');
 
       // Reparseia o HTML exportavel (o que realmente vai pro .docx) num
       // elemento desconectado do documento, pra checar a cor computada sem
@@ -142,6 +146,7 @@ describe('DocxEditor (componente)', () => {
       expect(getComputedStyle(exportedSpan as Element).color).toBe(
         'rgb(0, 0, 0)'
       );
+      expect((exportedSpan as HTMLElement).style.fontSize).toBe('11pt');
     } finally {
       document.head.removeChild(style);
     }
@@ -165,12 +170,14 @@ describe('DocxEditor (componente)', () => {
       const model = ref.current!.getModel();
       const parsed = document.createElement('div');
       parsed.innerHTML = model.body;
+      expect(parsed.querySelectorAll('span').length).toBe(1);
       const exportedSpan = parsed.querySelector('span');
       expect(exportedSpan).not.toBeNull();
       expect(exportedSpan!.textContent).toBe('importado sem estilo');
       expect(getComputedStyle(exportedSpan as Element).color).toBe(
         'rgb(0, 0, 0)'
       );
+      expect((exportedSpan as HTMLElement).style.fontSize).toBe('11pt');
     } finally {
       document.head.removeChild(style);
     }
@@ -221,6 +228,39 @@ describe('DocxEditor (componente)', () => {
     fireEvent.input(body);
 
     expect(getComputedStyle(coloredSpan).color).toBe('rgb(255, 0, 0)');
+  });
+
+  test('tamanho de fonte alterado na toolbar vira o default do texto novo digitado', async () => {
+    // jsdom nao implementa execCommand (ver CLAUDE.md); o clique real no botao
+    // "+" da toolbar passa por setFontSize -> document.execCommand, entao
+    // precisa do mesmo stub no-op usado em editorCommands.test.ts.
+    const originalExecCommand = document.execCommand;
+    document.execCommand = (() => false) as typeof document.execCommand;
+
+    try {
+      const user = userEvent.setup();
+      render(
+        <DocxEditor
+          document={{ body: '<p>ola</p>' }}
+          mode="editing"
+          showToolbar
+        />
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Aumentar fonte' }));
+
+      const body = screen.getByLabelText('Corpo do documento');
+      const newParagraph = document.createElement('p');
+      newParagraph.textContent = 'novo texto';
+      body.appendChild(newParagraph);
+      fireEvent.input(body);
+
+      const newSpan = newParagraph.querySelector('span');
+      expect(newSpan).not.toBeNull();
+      expect((newSpan as HTMLElement).style.fontSize).toBe('12pt');
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
   });
 
   test('focar o cabeçalho/rodapé mostra a etiqueta de edição; focar o corpo esconde', async () => {

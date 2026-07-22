@@ -143,7 +143,11 @@ function Toolbar(props: ToolbarProps) {
 
       <Box sx={{ display: 'flex', alignItems: 'center' }}>
         <Tooltip title="Diminuir fonte">
-          <IconButton size="small" onClick={() => changeFontSize(fontSize - 1)}>
+          <IconButton
+            size="small"
+            aria-label="Diminuir fonte"
+            onClick={() => changeFontSize(fontSize - 1)}
+          >
             <RemoveIcon fontSize="small" />
           </IconButton>
         </Tooltip>
@@ -153,12 +157,20 @@ function Toolbar(props: ToolbarProps) {
             minWidth: 24,
             textAlign: 'center',
             fontVariantNumeric: 'tabular-nums',
+            // Fixo (nao 'text.primary'): o app anfitriao pode injetar um tema
+            // escuro cujo texto padrao vira branco, tornando o numero
+            // invisivel sobre o fundo claro da toolbar (ver DocxEditor.tsx).
+            color: '#000000',
           }}
         >
           {fontSize}
         </Typography>
         <Tooltip title="Aumentar fonte">
-          <IconButton size="small" onClick={() => changeFontSize(fontSize + 1)}>
+          <IconButton
+            size="small"
+            aria-label="Aumentar fonte"
+            onClick={() => changeFontSize(fontSize + 1)}
+          >
             <AddIcon fontSize="small" />
           </IconButton>
         </Tooltip>

@@ -114,26 +114,36 @@ polyfill se indefinido. É feito em tempo de chamada (não de import), então
 funciona independentemente da ordem de carregamento e não sobrescreve um
 `Buffer` já existente (Node/Jest).
 
-### Cor de texto explícita (evita divergência entre o editor e o `.docx` exportado)
+### Cor e tamanho de fonte explícitos (evita divergência entre o editor e o `.docx` exportado)
 
 O app anfitrião pode ter um tema (claro/escuro) cujo CSS global vaza para
 dentro das regiões editáveis (ex.: `p, div { color: white }` via
 `MuiCssBaseline`), fazendo texto novo aparecer branco/invisível no editor —
 mesmo que a exportação saia preta por padrão, já que ela lê o HTML das regiões,
-não o computed style renderizado. `ensureExplicitTextColor()` em
+não o computed style renderizado. `ensureExplicitTextStyle()` em
 `editorCommands.ts` elimina essa divergência: roda na montagem/importação
-inicial e após qualquer edição (`onInput`), envolvendo em
-`<span style="color:...">` todo texto que ainda não tem uma cor explícita
-herdada de um ancestral dentro da região. Texto com cor customizada (aplicada
-via `foreColor` na toolbar, ou vinda de importação) não é tocado — o fallback
-de cor da região (`color: #000000` em `DocxEditor.tsx`) não usa `!important`
-justamente para nunca vencer uma cor customizada por especificidade. Como o
-header/footer espelhado nas páginas 2+ é HTML solto (`dangerouslySetInnerHTML`,
-nunca uma região `contentEditable` de verdade), passa pela variante
-`ensureExplicitTextColorInHtml()` antes de virar o espelho, para ter a mesma
-garantia. Efeito colateral esperado: `getModel()` agora sempre inclui um
-`<span style="color: rgb(0, 0, 0)">` ao redor de texto "simples" (sem cor
-customizada) que passou por essa normalização.
+inicial e após qualquer edição (`onInput`), envolvendo em um único
+`<span style="color:...; font-size:...">` todo texto que ainda não tem cor e/ou
+tamanho de fonte explícitos herdados de um ancestral dentro da região (só a
+propriedade que falta é adicionada — se só uma já é explícita, a outra é
+completada num novo span aninhado em vez de duplicar a que já existe). Texto
+com formatação customizada (cor via `foreColor`, tamanho via os botões `-`/`+`
+da toolbar, ou vinda de importação) não é tocado — o fallback de cor da região
+(`color: #000000` em `DocxEditor.tsx`) não usa `!important` justamente para
+nunca vencer uma cor customizada por especificidade. O tamanho de fonte usado
+como default é sempre o valor atualmente selecionado na toolbar (rastreado em
+`currentFontSizeRef` em `DocxEditor.tsx`, atualizado a cada clique em `-`/`+`),
+não um valor fixo. Como o header/footer espelhado nas páginas 2+ é HTML solto
+(`dangerouslySetInnerHTML`, nunca uma região `contentEditable` de verdade),
+passa pela variante `ensureExplicitTextStyleInHtml()` antes de virar o espelho,
+para ter a mesma garantia. Efeito colateral esperado: `getModel()` agora sempre
+inclui um `<span style="color: rgb(0, 0, 0); font-size: ...pt">` ao redor de
+texto "simples" (sem formatação customizada) que passou por essa normalização.
+
+O número do tamanho de fonte exibido entre os botões `-`/`+` na toolbar
+(`Toolbar.tsx`) também tem cor fixa (`#000000`, não `theme.palette.text.*`)
+pelo mesmo motivo: um tema escuro injetado pelo app anfitrião tornaria esse
+número branco/invisível sobre o fundo claro da toolbar.
 
 Limitação conhecida (não coberta por teste automatizado, jsdom não simula
 digitação real — ver seção de Testes): a normalização roda dentro do handler de

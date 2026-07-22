@@ -35,40 +35,59 @@ export function setFontFamily(family: string): void {
   document.execCommand('fontName', false, family);
 }
 
-/**
- * Sobe de um nó até (e incluindo) `region` procurando uma cor explicita inline.
- * Só considera o atributo `style` inline — o atributo legado `color=` de
- * `<font>` ou cor vinda de classes CSS não conta como "explícita" aqui (fora
- * de escopo: o editor não gera nenhum dos dois).
- */
-function hasExplicitColorAncestor(node: Node, region: HTMLElement): boolean {
-  let el: HTMLElement | null = node.parentElement;
-  while (el) {
-    if (el.style.color) return true;
-    if (el === region) return false;
-    el = el.parentElement;
-  }
-  return false;
+/** Cor e tamanho de fonte a aplicar em texto sem nenhum dos dois explícito. */
+export interface ExplicitTextStyleDefaults {
+  color: string;
+  /** Ex.: `"11pt"` — mesma unidade usada por {@link setFontSize}. */
+  fontSize: string;
 }
 
 /**
- * Garante que todo texto da região tenha uma cor explícita inline (própria ou
- * de um ancestral dentro da região), em vez de depender de herança de CSS.
+ * Sobe de um nó até (e incluindo) `region` verificando, para cada propriedade
+ * (cor, tamanho de fonte), se algum ancestral já a define inline. Só considera
+ * o atributo `style` inline — o atributo legado `color=`/`size=` de `<font>`
+ * ou estilo vindo de classes CSS não conta como "explícito" aqui (fora de
+ * escopo: o editor não gera nenhum dos dois).
+ */
+function explicitStylesOnAncestors(
+  node: Node,
+  region: HTMLElement
+): { color: boolean; fontSize: boolean } {
+  let el: HTMLElement | null = node.parentElement;
+  let color = false;
+  let fontSize = false;
+  while (el) {
+    if (!color && el.style.color) color = true;
+    if (!fontSize && el.style.fontSize) fontSize = true;
+    if (color && fontSize) break;
+    if (el === region) break;
+    el = el.parentElement;
+  }
+  return { color, fontSize };
+}
+
+/**
+ * Garante que todo texto da região tenha cor e tamanho de fonte explícitos
+ * inline (próprios ou de um ancestral dentro da região), em vez de depender de
+ * herança de CSS.
  *
  * O app anfitrião pode injetar um tema (claro/escuro) cujo CSS global vaza
- * para dentro do editor e faz texto novo parecer branco/invisível — mesmo
- * assim, na exportação (que lê o HTML, não o computed style), esse texto sem
- * cor inline sai preto por padrão, criando uma divergência entre o que o
- * usuário vê e o que é salvo. Chamar esta função após qualquer edição (ou na
+ * para dentro do editor e faz texto novo parecer branco/invisível, ou cujo
+ * tamanho de fonte padrão diverge do que a toolbar mostra — mesmo assim, na
+ * exportação (que lê o HTML, não o computed style), esse texto sem estilo
+ * inline sai com o padrão do exportador, criando uma divergência entre o que
+ * o usuário vê e o que é salvo. Chamar esta função após qualquer edição (ou na
  * importação/montagem inicial) elimina essa divergência: o HTML sempre carrega
- * a cor que deveria ser exibida.
+ * o estilo que deveria ser exibido.
  *
- * Texto que já está dentro de uma cor explícita (ex.: aplicada via
- * `foreColor` na toolbar, ou vinda de importação) não é alterado.
+ * Cada propriedade só é adicionada se estiver mesmo faltando — texto que já
+ * tem uma delas explícita (ex.: cor aplicada via `foreColor` na toolbar, ou
+ * vinda de importação) preserva essa propriedade; só a que falta é envolvida
+ * num novo `<span>`. Quando faltam as duas, um único `<span>` recebe ambas.
  */
-export function ensureExplicitTextColor(
+export function ensureExplicitTextStyle(
   region: HTMLElement,
-  defaultColor = '#000000'
+  defaults: ExplicitTextStyleDefaults
 ): void {
   const doc = region.ownerDocument;
   const walker = doc.createTreeWalker(region, NodeFilter.SHOW_TEXT);
@@ -77,31 +96,33 @@ export function ensureExplicitTextColor(
   while ((node = walker.nextNode())) {
     const text = node as Text;
     if (!text.data.trim()) continue;
-    if (hasExplicitColorAncestor(text, region)) continue;
     targets.push(text);
   }
   targets.forEach((text) => {
+    const found = explicitStylesOnAncestors(text, region);
+    if (found.color && found.fontSize) return;
     const span = doc.createElement('span');
-    span.style.color = defaultColor;
+    if (!found.color) span.style.color = defaults.color;
+    if (!found.fontSize) span.style.fontSize = defaults.fontSize;
     text.replaceWith(span);
     span.appendChild(text);
   });
 }
 
 /**
- * Mesma garantia de {@link ensureExplicitTextColor}, mas para uma string HTML
+ * Mesma garantia de {@link ensureExplicitTextStyle}, mas para uma string HTML
  * solta em vez de um elemento já montado — usada para o header/footer
  * espelhado nas páginas 2+ (`DocxEditor.tsx`), que é HTML puro injetado via
  * `dangerouslySetInnerHTML` e nunca vira uma região `contentEditable` de
  * verdade, então nunca passaria pela normalização feita no `setRef`/`onInput`.
  */
-export function ensureExplicitTextColorInHtml(
+export function ensureExplicitTextStyleInHtml(
   html: string,
-  defaultColor = '#000000'
+  defaults: ExplicitTextStyleDefaults
 ): string {
   const container = document.createElement('div');
   container.innerHTML = html;
-  ensureExplicitTextColor(container, defaultColor);
+  ensureExplicitTextStyle(container, defaults);
   return container.innerHTML;
 }
 

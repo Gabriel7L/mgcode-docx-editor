@@ -32,8 +32,9 @@ import {
   setFontFamily as applyFontFamily,
   setFontSize as applyFontSize,
   insertTextIntoRegion,
-  ensureExplicitTextColor,
-  ensureExplicitTextColorInHtml,
+  ensureExplicitTextStyle,
+  ensureExplicitTextStyleInHtml,
+  ExplicitTextStyleDefaults,
 } from './editorCommands';
 import { twipsToPx } from './docx/units';
 import Toolbar from './Toolbar';
@@ -62,6 +63,7 @@ interface EditableRegionProps {
   ariaLabel: string;
   placeholder?: string;
   sx?: SxProps<Theme>;
+  styleDefaults: ExplicitTextStyleDefaults;
   onRegister: (el: HTMLDivElement | null) => void;
   onFocus: (el: HTMLDivElement) => void;
   onBlur?: () => void;
@@ -72,7 +74,7 @@ function EditableRegion(props: EditableRegionProps) {
   const setRef = (el: HTMLDivElement | null) => {
     if (el && el.dataset.initialized !== '1') {
       el.innerHTML = props.html;
-      ensureExplicitTextColor(el);
+      ensureExplicitTextStyle(el, props.styleDefaults);
       el.dataset.initialized = '1';
     }
     props.onRegister(el);
@@ -102,7 +104,7 @@ function EditableRegion(props: EditableRegionProps) {
           minHeight: 24,
           // Cor-padrão de fallback (não !important): a cor real de cada
           // trecho de texto é garantida de forma explícita e inline por
-          // `ensureExplicitTextColor` (montagem/importação + a cada edição),
+          // `ensureExplicitTextStyle` (montagem/importação + a cada edição),
           // então esta declaração nunca precisa vencer uma cor customizada
           // (`foreColor` da toolbar) via especificidade -- se vencesse, cor
           // customizada nunca apareceria no editor (ver README).
@@ -198,12 +200,29 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
     const [margins, setMargins] = useState<PageMarginsTwips>(DEFAULT_MARGINS);
     const [indent, setIndent] = useState<ParagraphIndentTwips>(EMPTY_INDENT);
     const [pageCount, setPageCount] = useState(1);
+
+    // Tamanho de fonte atualmente selecionado na toolbar (estado local do
+    // próprio `Toolbar`, espelhado aqui via `onFontSize`) -- usado como
+    // default ao normalizar texto sem estilo explícito. Ref, não state: só é
+    // lido no momento da normalização, nunca precisa disparar um re-render.
+    const currentFontSizeRef = useRef(11);
+    const textStyleDefaults = (): ExplicitTextStyleDefaults => ({
+      color: '#000000',
+      fontSize: `${currentFontSizeRef.current}pt`,
+    });
+
     // HTML espelhado do header/footer nas páginas 2+ (somente visual). Nunca
     // vira uma região contentEditable de verdade (dangerouslySetInnerHTML),
-    // então precisa da normalização de cor explícita aplicada à parte.
+    // então precisa da normalização de estilo explícito aplicada à parte.
     const [mirror, setMirror] = useState(() => ({
-      header: ensureExplicitTextColorInHtml(documentModel?.header ?? ''),
-      footer: ensureExplicitTextColorInHtml(documentModel?.footer ?? ''),
+      header: ensureExplicitTextStyleInHtml(
+        documentModel?.header ?? '',
+        textStyleDefaults()
+      ),
+      footer: ensureExplicitTextStyleInHtml(
+        documentModel?.footer ?? '',
+        textStyleDefaults()
+      ),
     }));
     // Altura medida das regiões reais de header/footer (px, sem zoom).
     const [chromeHeights, setChromeHeights] = useState({ header: 0, footer: 0 });
@@ -306,13 +325,14 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
      */
     const handleContentChanged = useCallback(
       (changedRegion?: HTMLElement | null) => {
+        const defaults = textStyleDefaults();
         if (changedRegion) {
-          ensureExplicitTextColor(changedRegion);
+          ensureExplicitTextStyle(changedRegion, defaults);
         } else {
           const els = regionEls.current;
-          if (els.header) ensureExplicitTextColor(els.header);
-          if (els.body) ensureExplicitTextColor(els.body);
-          if (els.footer) ensureExplicitTextColor(els.footer);
+          if (els.header) ensureExplicitTextStyle(els.header, defaults);
+          if (els.body) ensureExplicitTextStyle(els.body, defaults);
+          if (els.footer) ensureExplicitTextStyle(els.footer, defaults);
         }
 
         const header = regionEls.current.header?.innerHTML ?? '';
@@ -336,8 +356,14 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
           if (cancelled) return;
           setModel((prev) => ({ ...imported, variables: prev.variables }));
           setMirror({
-            header: ensureExplicitTextColorInHtml(imported.header ?? ''),
-            footer: ensureExplicitTextColorInHtml(imported.footer ?? ''),
+            header: ensureExplicitTextStyleInHtml(
+              imported.header ?? '',
+              textStyleDefaults()
+            ),
+            footer: ensureExplicitTextStyleInHtml(
+              imported.footer ?? '',
+              textStyleDefaults()
+            ),
           });
           setDocVersion((v) => v + 1);
         });
@@ -585,6 +611,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                   handleContentChanged(el);
                 }}
                 onFontSize={(pt) => {
+                  currentFontSizeRef.current = pt;
                   const el = focusActive();
                   if (el) applyFontSize(el, pt);
                   handleContentChanged(el);
@@ -744,6 +771,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                   editable={editable}
                   ariaLabel="Cabeçalho"
                   placeholder="Cabeçalho (opcional)"
+                  styleDefaults={textStyleDefaults()}
                   onRegister={registerRegion('header')}
                   onFocus={onRegionFocus}
                   onBlur={onRegionBlur}
@@ -786,6 +814,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                   editable={editable}
                   ariaLabel="Rodapé"
                   placeholder="Rodapé (opcional)"
+                  styleDefaults={textStyleDefaults()}
                   onRegister={registerRegion('footer')}
                   onFocus={onRegionFocus}
                   onBlur={onRegionBlur}
@@ -814,6 +843,7 @@ const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(
                 ariaLabel="Corpo do documento"
                 placeholder="Digite o conteúdo do template…"
                 sx={{ minHeight: usableFirstPagePx }}
+                styleDefaults={textStyleDefaults()}
                 onRegister={registerRegion('body')}
                 onFocus={onRegionFocus}
                 onBlur={onRegionBlur}
